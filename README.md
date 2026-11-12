@@ -1,139 +1,75 @@
 # ai-paas
 
-**Self-hosted AI platform on a single GPU — LLM inference, speech recognition, and video generation, all behind one OpenAI-compatible API endpoint.**
+单卡 RTX 3090 自托管 AI 平台：LLM 推理、语音转写、视觉生成、证件照与 Wiki 知识查询，
+统一在 OpenAI 兼容 API 与一个 Web 面板之后。零云依赖，数据不出本机。
 
-> No cloud. No per-token cost. Your data stays local.
+## 怎么看这个仓库（五层结构）
 
-[中文文档 →](docs/zh/README.md)
-
----
-
-## What You Get
-
-- **One API URL, one API key** — point any app or agent at `http://your-host:4000/v1` and it works
-- **LLM inference** — Qwen 2.5 32B AWQ via vLLM, full tool-call support for agent loops
-- **Speech-to-text** — Whisper (faster-whisper large-v3), lazy-load with TTL auto-eviction
-- **Image & video generation** — ComfyUI with GPU exclusivity managed automatically
-- **API key management** — scoped keys per app/agent; admin key for full access
-- **Usage tracking** — per-key request logging in SQLite
-- **Web UI** — subtitle extraction, translation, GPU control panel, model management
-
-Everything runs as Docker containers. No bare-metal installs, no Python virtualenvs.
-
----
-
-## Why Not Just Use Ollama?
-
-| Feature | Ollama | ai-paas |
-|---|:---:|:---:|
-| OpenAI-compatible API | ✅ | ✅ |
-| Virtual API keys (per-app isolation) | ❌ | ✅ |
-| Usage tracking per key | ❌ | ✅ |
-| Tool calls for agent loops (verified) | ⚠️ | ✅ |
-| Whisper speech-to-text in same stack | ❌ | ✅ |
-| Image / video generation (ComfyUI) | ❌ | ✅ |
-| AWQ quantization (VRAM efficient) | ⚠️ | ✅ |
-| GPU scheduling across workloads | ❌ | ✅ |
-
----
-
-## Architecture
+目录即架构。数字前缀就是数据/控制流经的层次：
 
 ```
-Your Apps / AI Agents
-        │  POST /v1/chat/completions
-        │  Authorization: Bearer <api-key>
-        ▼
-┌──────────────────────────────────────┐
-│  Router  :4000                       │
-│  ├─ API key auth + usage logging     │
-│  ├─ GPU scheduling (Celery + Redis)  │
-│  ├─→ vLLM :8000  (LLM inference)    │
-│  └─→ Whisper :9998  (STT)           │
-└──────────────────────────────────────┘
+第 0 层  宿主机（仓库之外）
+  Docker · NVIDIA 驱动 · gpu-auto.service（空闲 114W / 显存超 2GB 自动 300W）
+  Harbor · GitLab · Nginx · Syncthing（纯 CPU 的合租服务，与本平台无架构关系）
+        │
+第 1 层  L1-control-plane/   控制面 = 操作系统内核
+  ai_router + ai_router_worker + Redis
+  读 platform/gpu-registry.json，经 Docker socket 执行 GPU 独占调度
+        │
+第 2 层  L2-workloads/        GPU 工作负载 = 可装卸插件（分时独占一张卡）
+  vLLM(qwen/gemma，纯镜像无目录) · ComfyUI · idphoto · whisper(唯一可共存)
+  〔预留〕matting —— 空壳容器模式照 idphoto
+        │
+第 3 层  L3-ingress/          接入层 = 控制面板与反代
+  ai_webapp:8888（面板）· ai_rag:8081（Wiki/RAG）· cookie-manager
+        │
+第 4 层  L4-state/            运行时状态（100% git-ignored，容器生灭不丢）
+  router_db · router_redis · rag_chroma · comfyui_workdir · cookies · chrome-profile · media
 
-ComfyUI :8188  — exclusive GPU access, start/stop via WebUI
-WebUI   :8888  — management dashboard
+跨层    platform/            GPU 注册表、控制脚本、下载函数库
+仓库根  docker-compose.yml    唯一组装点（容器名/网络/容器内挂载点的契约）
+        paas-controller.sh    日常运维入口
+        models-link           → MODELS_PATH（/Development 独立盘，全部模型权重）
 ```
 
-### GPU Budget (RTX 3090 · 24 GB)
+**一句话心智模型：Router 是内核调度器，registry 是设备表，每个 AI 服务是可装卸插件，webapp 是控制面板。**
 
-| Mode | Active | VRAM |
-|---|---|---|
-| Text (default) | vLLM 32B AWQ | ~22 GB |
-| Text + Speech | vLLM 14B + Whisper | ~17 + ~4 GB |
-| Image / Video | ComfyUI (exclusive) | up to 24 GB |
+### 数据怎么走
 
-vLLM and ComfyUI cannot run simultaneously — the GPU scheduler handles this automatically.
+- 聊天/Agent：客户端 → `:4000/v1/chat/completions` → Router → 当前活跃 vLLM（:9997 仅调试）
+- 语音：webapp → 直连 `ai_whisper:8000`
+- 视觉生成/证件照：webapp 面板 → Router 切 GPU 模式（停独占者→启目标容器）→ ComfyUI :8188 / idphoto（经 webapp 反代，不直接发布端口）
+- 知识查询：webapp `/wiki` → `ai_rag:8081` → 读 Vault → 调 Router 用 LLM 生成答案
+- 权重与状态：模型只读 `/models`（独立盘）；可变状态只写 `L4-state/`
 
----
+### 谁独占显卡
 
-## Quick Start
+见 [`L2-workloads/README.md`](L2-workloads/README.md) 的 GPU 独占表。
+规则只有一条：`exclusive: true` 的容器同一时刻只能活一个，由 Router 强制；whisper 是唯一例外（~4GB，TTL 自动卸载）。
 
-**Requirements:** Docker + Docker Compose, NVIDIA GPU with container toolkit, model weights.
+## 常用命令
 
 ```bash
-# 1. Clone
-git clone https://github.com/YOUR_USERNAME/ai-paas.git
-cd ai-paas
-
-# 2. Configure secrets
-cp .env.example .env
-# Edit .env — set your own passwords and API keys
-
-# 3. Place model weights
-#    Download Qwen2.5-32B-Instruct-AWQ and place in:
-#    models/qwen2.5-32b-instruct-awq/
-
-# 4. Start the stack
-docker compose up -d
-
-# 5. Verify
-curl http://localhost:4000/v1/chat/completions \
-  -H "Authorization: Bearer sk-1234" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"qwen","messages":[{"role":"user","content":"hello"}],"max_tokens":10}'
+./paas-controller.sh status          # 容器与依赖状态
+./paas-controller.sh start-all|stop-all|restart-all
+./paas-controller.sh prepare         # 下载/校验全部模型权重（aria2c + sha256）
+./paas-controller.sh clean help      # 清理操作（L4-state / 模型）
+docker compose --profile idphoto up -d --no-start idphoto   # 只创建不启动，调度权交给 Router
+curl http://192.168.0.19:4000/v1/health
 ```
 
-Web UI: `http://localhost:8888`
+## 文档
 
----
-
-## Services & Ports
-
-| Service | Port | Purpose |
-|---|---|---|
-| Router (API gateway) | 4000 | OpenAI-compatible endpoint, key auth, GPU scheduling |
-| vLLM | 9997 (debug only) | LLM inference — use Router in production |
-| Whisper | 9998 | Speech-to-text (transcription) |
-| ComfyUI | 8188 | Image / video generation |
-| Web UI | 8888 | Management dashboard |
-
----
-
-## Tested On
-
-| Component | Version |
+| 文档 | 用途 |
 |---|---|
-| OS | Ubuntu 24.04 |
-| GPU | NVIDIA RTX 3090 24 GB |
-| NVIDIA Driver | 580.x |
-| CUDA | 13.0 |
-| Docker | 27.x + NVIDIA Container Toolkit |
-| vLLM | 0.18.0 |
+| [`docs/zh/guide.md`](docs/zh/guide.md) | AI Agent 工作手册：硬规则、commit 格式、常见错误（动代码前先读） |
+| 每层的 `README.md` | 该层职责、数据流、目录地图 |
+| [`docs/zh/progress/`](docs/zh/progress/) | 进度索引、NEED_TO_DO、Phase 4/5 计划 |
+| [`docs/zh/references/`](docs/zh/references/) | 模型下载机制、Wiki 内部机制 |
+| `CHANGELOG.md` | release-please 自动维护 |
 
----
+## 硬约束
 
-## Documentation
-
-| Doc | Contents |
-|---|---|
-| [`docs/en/1-for-ai/codebase_map.md`](docs/en/1-for-ai/codebase_map.md) | Full infrastructure map — all containers, ports, config values |
-| [`docs/en/4-for-beginner/quick_start.md`](docs/en/4-for-beginner/quick_start.md) | First-time setup walkthrough |
-| [`docs/en/3-highlights/architecture_vision.md`](docs/en/3-highlights/architecture_vision.md) | Architecture decisions and rationale |
-
----
-
-## License
-
-MIT
+- 单卡 24GB，vLLM 与 ComfyUI/idphoto/matting 物理上不可共存，调度必须走 Router
+- 所有服务容器化，禁止裸机部署；新 GPU 服务必须同时登记 compose 与 `platform/gpu-registry.json`
+- 模型权重与大体积数据放 `/Development` 独立盘，不进系统盘、不进 git

@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 # Claude Code Entry Point — ai-paas
 
-Read before touching anything: `docs/zh/1-for-ai/guide.md` → `codebase_map.md` → `progress.md` → `NEED_TO_DO.md`
+Read before touching anything: root `README.md` (five-layer map) → `docs/zh/guide.md` → relevant layer README → `docs/zh/progress/NEED_TO_DO.md`
+
+Repository layout: `L1-control-plane/` (scheduler) · `L2-workloads/` (GPU plugins) · `L3-ingress/` (UI/proxy) · `L4-state/` (git-ignored runtime data) · `platform/` (registry + scripts)
 
 ---
 
@@ -28,9 +30,9 @@ docker compose restart ai_router
 # Switch vLLM model profile (only one at a time)
 docker compose --profile llm-qwen up -d vllm-qwen
 
-# Test
+# Test (API key comes from LITELLM_MASTER_KEY in .env, or the compose fallback)
 curl -X POST http://192.168.0.19:4000/v1/chat/completions \
-  -H "Authorization: Bearer sk-1234" \
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"qwen","messages":[{"role":"user","content":"hi"}],"max_tokens":10}'
 curl http://192.168.0.19:4000/v1/health
@@ -42,8 +44,9 @@ curl http://192.168.0.19:4000/v1/health
 
 | Need | Path |
 |---|---|
-| Rules + commit format | `docs/zh/1-for-ai/guide.md` |
-| Infrastructure map | `docs/zh/1-for-ai/codebase_map.md` |
-| Model download mechanism (aria2c, checksums) | `docs/zh/1-for-ai/model_downloads.md` |
-| Active tasks | `docs/zh/2-progress/NEED_TO_DO.md` |
+| Rules + commit format | `docs/zh/guide.md` |
+| Architecture / data flow / GPU exclusivity | root `README.md` + each layer's `README.md` |
+| Model download mechanism (aria2c, checksums) | `docs/zh/references/model_downloads.md` |
+| Wiki internals | `docs/zh/references/wiki-internals.md` |
+| Active tasks | `docs/zh/progress/NEED_TO_DO.md` |
 | PKB deploy logs | `/Development/docker/docker-volumes/syncthing-docker/ObsidianVault/PARA-Vault/2_AREA/10-Area-Artificial_Intelligence/Project_AI_Marketing_Personal/deploy/` |
