@@ -45,7 +45,7 @@ jobs:
         run: |
           echo "Checking for license headers..."
           if ! addlicense -check \
-            -ignore "data/**" \
+            -ignore "L4-state/**" \
             -ignore ".git/**" \
             -ignore ".github/**" \
             -ignore "**/*.json" \

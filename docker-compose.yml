@@ -27,7 +27,7 @@
   # First-time setup: docker compose --profile llm-xxx up -d vllm-xxx
   #
   # ⚠️ Container names, profiles and model paths for every GPU service are
-  # ALSO listed in config/gpu-registry.json — that file is what Router,
+  # ALSO listed in platform/gpu-registry.json — that file is what Router,
   # ai_webapp and scripts/service.sh read. Compose cannot read it (profiles
   # must be literal YAML), so when you add or rename a GPU container, edit
   # both this file and the registry. Nothing else needs touching.
@@ -110,7 +110,7 @@ services:
   # ⛔ DISABLED (Phase 4.5): LiteLLM replaced by Router
   # 2. LiteLLM PostgreSQL — was: postgres backing store
   # 3. LiteLLM API gateway — was: model routing + key management
-  # Replaced by services/router (FastAPI + SQLite + API key middleware)
+  # Replaced by L1-control-plane/router (FastAPI + SQLite + API key middleware)
   # ============================================================
   # litellm-db: ...  (see archived litellm notes in docs/)
   # litellm: ...     (router:4000 now owns /v1/chat/completions)
@@ -162,7 +162,7 @@ services:
   # ⚠️ ComfyUI is GPU-exclusive and Router-scheduled, same as idphoto below.
   # The profile is a start-time filter, not a lock: it keeps `docker compose
   # up -d` from booting ComfyUI next to a vLLM. Compose creates the container,
-  # the Router starts/stops it per config/gpu-registry.json.
+  # the Router starts/stops it per platform/gpu-registry.json.
   # First creation: `docker compose --profile comfyui up -d comfyui`
   # Profile: comfyui | Port: 8188 | No auto-restart
   comfyui:
@@ -175,12 +175,12 @@ services:
     volumes:
       - ${MODELS_PATH:-./models}/comfyui:/root/ComfyUI/models        # ComfyUI models — set MODELS_PATH in .env
       - ${COMFYUI_MODELS_HDD:-/dev/null}:/mnt/hdd_models                     # Optional: secondary HDD mount
-      - ./data/comfyui_workdir:/root/ComfyUI                          # ComfyUI state + installed custom nodes
-      - ./data/comfyui_extra_model_paths.yaml:/root/ComfyUI/extra_model_paths.yaml
-      - ./data/comfyui_workflows:/root/ComfyUI/workflows              # Pre-bundled workflows (git-tracked)
-      - ./services/comfyui/setup.sh:/root/ComfyUI/setup.sh:ro        # Auto-setup script (git-tracked)
-      - ./libs:/root/ComfyUI/libs:ro                                 # Bash libs setup.sh sources (git-tracked)
-      - ./services/comfyui/user-scripts:/root/user-scripts           # pre-start.sh hook (git-tracked, needs rw for exec)
+      - ./L4-state/comfyui_workdir:/root/ComfyUI                          # ComfyUI state + installed custom nodes
+      - ./L2-workloads/comfyui/extra_model_paths.yaml:/root/ComfyUI/extra_model_paths.yaml
+      - ./L2-workloads/comfyui/workflows:/root/ComfyUI/workflows              # Pre-bundled workflows (git-tracked)
+      - ./L2-workloads/comfyui/setup.sh:/root/ComfyUI/setup.sh:ro        # Auto-setup script (git-tracked)
+      - ./platform/libs:/root/ComfyUI/libs:ro                                 # Bash libs setup.sh sources (git-tracked)
+      - ./L2-workloads/comfyui/user-scripts:/root/user-scripts           # pre-start.sh hook (git-tracked, needs rw for exec)
     environment:
       # No --lowvram: ComfyUI runs exclusively with full 24 GB (vLLM is stopped before ComfyUI starts).
       # --lowvram would unnecessarily degrade CogVideoX quality. RTX 3090 = 24 GB exclusive.
@@ -208,7 +208,7 @@ services:
     restart: unless-stopped
     command: redis-server --appendonly yes
     volumes:
-      - ./data/router_redis:/data
+      - ./L4-state/router_redis:/data
     networks:
       - default
 
@@ -218,7 +218,7 @@ services:
   #    Replaces LiteLLM in Phase 4.5
   # ============================================================
   router:
-    build: ./services/router
+    build: ./L1-control-plane/router
     container_name: ai_router
     restart: unless-stopped
     ports:
@@ -226,8 +226,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ${MODELS_PATH:-./models}:/models
-      - ./data/router_db:/app/db  # SQLite task persistence
-      - ./config/gpu-registry.json:/config/gpu-registry.json:ro  # single source of truth for GPU containers
+      - ./L4-state/router_db:/app/db  # SQLite task persistence
+      - ./platform/gpu-registry.json:/config/gpu-registry.json:ro  # single source of truth for GPU containers
     environment:
       - ROUTER_PORT=4000
       - REDIS_URL=redis://ai_router_redis:6379/0
@@ -249,12 +249,12 @@ services:
   # 7b. Router Celery Worker — async GPU switching + task queue
   # ============================================================
   router-worker:
-    build: ./services/router
+    build: ./L1-control-plane/router
     container_name: ai_router_worker
     restart: unless-stopped
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro  # Docker SDK for container control
-      - ./config/gpu-registry.json:/config/gpu-registry.json:ro  # single source of truth for GPU containers
+      - ./platform/gpu-registry.json:/config/gpu-registry.json:ro  # single source of truth for GPU containers
     environment:
       - CELERY_BROKER_URL=redis://ai_router_redis:6379/1
       - CELERY_RESULT_BACKEND=redis://ai_router_redis:6379/2
@@ -276,7 +276,7 @@ services:
   #    Routes: / /subtitle /translate /gpu /models
   # ============================================================
   webapp:
-    build: ./services/webapp
+    build: ./L3-ingress/webapp
     container_name: ai_webapp
     restart: unless-stopped
     ports:
@@ -298,10 +298,10 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro  # GPU panel: docker API + nvidia-smi via exec into vllm containers
       - ${MODELS_PATH:-./models}:/models                       # model manager: read/write model weights
-      - ./config/gpu-registry.json:/config/gpu-registry.json:ro  # single source of truth for GPU containers
-      - ./data/comfyui_workflows:/comfyui_workflows:ro         # built-in workflow JSONs for browser UI
-      - ./data/cookies:/cookies:ro                             # yt-dlp cookies (managed by ai_cookie_manager)
-      - ${MEDIA_ROOT:-./data/media}:/media                     # media storage for downloads (NFS or local)
+      - ./platform/gpu-registry.json:/config/gpu-registry.json:ro  # single source of truth for GPU containers
+      - ./L2-workloads/comfyui/workflows:/comfyui_workflows:ro         # built-in workflow JSONs for browser UI
+      - ./L4-state/cookies:/cookies:ro                             # yt-dlp cookies (managed by ai_cookie_manager)
+      - ${MEDIA_ROOT:-./L4-state/media}:/media                     # media storage for downloads (NFS or local)
       - ./.env:/app/.env-host:rw                              # wiki config toggle: sync WIKI_READ_ONLY to .env
     networks:
       - default
@@ -316,7 +316,7 @@ services:
   # After login, cookies auto-refresh every 6 hours
   # ============================================================
   cookie-manager:
-    build: ./services/cookie-manager
+    build: ./L3-ingress/cookie-manager
     container_name: ai_cookie_manager
     profiles: ["cookies"]
     restart: unless-stopped
@@ -324,8 +324,8 @@ services:
       - "6901:6901"   # noVNC web UI
       - "127.0.0.1:6902:6902"   # health API (internal only)
     volumes:
-      - ./data/cookies:/cookies                    # shared with ai_webapp (read-only there)
-      - ./data/chrome-profile:/data/chrome-profile # persistent Chromium login session
+      - ./L4-state/cookies:/cookies                    # shared with ai_webapp (read-only there)
+      - ./L4-state/chrome-profile:/data/chrome-profile # persistent Chromium login session
     environment:
       - REFRESH_INTERVAL_HOURS=6
       - COOKIE_OUTPUT=/cookies/cookies.txt
@@ -344,14 +344,14 @@ services:
   #    Ports: 8081 (RAG API)
   # ============================================================
   rag:
-    build: ./services/rag
+    build: ./L3-ingress/rag
     container_name: ai_rag
     restart: unless-stopped
     ports:
       - "8081:8081"
     volumes:
       - ${VAULT_PATH:-/Development/backup/PARA-Vault}:/vault
-      - ./data/rag_chroma:/db/chroma
+      - ./L4-state/rag_chroma:/db/chroma
       - ${MODELS_PATH:-./models}:/models:ro
     environment:
       - RAG_PORT=8081
@@ -373,7 +373,7 @@ services:
   # 10. HivisionIDPhotos — AI ID photo (manual-install sandbox)
   #     The image is an EMPTY shell: apt system libs only, zero pip
   #     packages, no app code. Everything is installed into the container
-  #     after it is created. Full walkthrough: services/idphoto/README.md
+  #     after it is created. Full walkthrough: L2-workloads/idphoto/README.md
   #
   #     One-time setup:
   #       ./paas-controller.sh prepare        # stage 2 does all of it:
@@ -381,7 +381,7 @@ services:
   #         downloads + size-verifies the two ONNX weights, then offers to
   #         build this container and run 2-install.sh inside it.
   #     By hand instead:
-  #       1. bash services/idphoto/1-download-weights.sh   (on the host)
+  #       1. bash L2-workloads/idphoto/1-download-weights.sh   (on the host)
   #       2. docker compose --profile idphoto up -d --build idphoto
   #       3. docker exec -it ai_idphoto bash /opt/idphoto/2-install.sh
   #       4. docker restart ai_idphoto      -> 0-entrypoint.sh runs 3-run.sh
@@ -399,26 +399,26 @@ services:
   #
   #     ⚠️ GPU-exclusive: birefnet-v1-lite wants ~16 GB VRAM and vLLM holds
   #        ~22 GB of this 24 GB card. Registered as an exclusive service in
-  #        config/gpu-registry.json, so the Router stops every vLLM before
+  #        platform/gpu-registry.json, so the Router stops every vLLM before
   #        starting this, and stops this before starting a vLLM:
   #          curl -X POST :4000/gpu/mode -d '{"mode":"idphoto"}'
   #        or use the /gpu panel in ai_webapp.
   # ============================================================
   idphoto:
-    build: ./services/idphoto
+    build: ./L2-workloads/idphoto
     container_name: ai_idphoto
     # A profile is NOT a GPU lock — it is a start-time filter. Keeping one here
     # means `docker compose up -d` only ever CREATES this container, never
     # starts it, which is precisely what hands scheduling to the Router: the
     # Router owns start/stop (Docker SDK) and enforces the one-holder-at-a-time
-    # rule from config/gpu-registry.json. Drop the profile and compose would
+    # rule from platform/gpu-registry.json. Drop the profile and compose would
     # boot idphoto alongside ai_vllm_qwen and both would fight over 24 GB.
     # Same pattern as comfyui above. Keep it out of COMPOSE_PROFILES.
     profiles: ["idphoto"]
     restart: "no"              # Router is the only thing that starts this
     # No `ports:` — 7860 is deliberately NOT published on the host. Every WebUI
     # on this box is reached through ai_webapp on :8888, which reverse-proxies
-    # this container at /idphoto/ui (see services/webapp/main.py). 7860 stays
+    # this container at /idphoto/ui (see L3-ingress/webapp/main.py). 7860 stays
     # reachable as ai_idphoto:7860 inside ai_paas_network, which is all the
     # proxy needs.
     #
@@ -433,7 +433,7 @@ services:
       # pinned to the source inode, so editing the file on the host swaps the
       # inode and the container keeps serving the old contents. Mounting the
       # directory means host edits take effect with no container restart.
-      - ./services/idphoto:/opt/idphoto:ro                           # our scripts + requirements.txt
+      - ./L2-workloads/idphoto:/opt/idphoto:ro                           # our scripts + requirements.txt
     environment:
       - TZ=Asia/Hong_Kong
       # Served behind ai_webapp's reverse proxy, not at the domain root, so
@@ -441,7 +441,7 @@ services:
       # file URL it hands the browser with this. app.py's --root_path defaults
       # to None, and gradio's launch() falls back to GRADIO_ROOT_PATH in that
       # case — so this needs no change to 3-run.sh.
-      # Must match IDPHOTO_PREFIX in services/webapp/main.py.
+      # Must match IDPHOTO_PREFIX in L3-ingress/webapp/main.py.
       - GRADIO_ROOT_PATH=/idphoto/ui
       # Domestic PyPI mirror — onnxruntime-gpu alone is ~200 MB and the
       # upstream index is slow from here. Env var, so no rebuild needed.

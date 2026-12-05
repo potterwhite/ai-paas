@@ -29,12 +29,12 @@ set -euo pipefail
 
 # Source all modular components organized by help category
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${SCRIPT_DIR}/scripts/core.sh"
-source "${SCRIPT_DIR}/scripts/service.sh"
-source "${SCRIPT_DIR}/scripts/monitoring.sh"
-source "${SCRIPT_DIR}/scripts/data_models.sh"
-source "${SCRIPT_DIR}/scripts/maintenance.sh"
-source "${SCRIPT_DIR}/scripts/wiki_vault.sh"
+source "${SCRIPT_DIR}/platform/scripts/core.sh"
+source "${SCRIPT_DIR}/platform/scripts/service.sh"
+source "${SCRIPT_DIR}/platform/scripts/monitoring.sh"
+source "${SCRIPT_DIR}/platform/scripts/data_models.sh"
+source "${SCRIPT_DIR}/platform/scripts/maintenance.sh"
+source "${SCRIPT_DIR}/platform/scripts/wiki_vault.sh"
 
 # Main command dispatcher
 main() {
