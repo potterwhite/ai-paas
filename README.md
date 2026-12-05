@@ -62,10 +62,12 @@ curl http://192.168.0.19:4000/v1/health
 
 | 文档 | 用途 |
 |---|---|
-| [`docs/zh/guide.md`](docs/zh/guide.md) | AI Agent 工作手册：硬规则、commit 格式、常见错误（动代码前先读） |
+| [`docs/zh/1-for-ai/guide.md`](docs/zh/1-for-ai/guide.md) | AI Agent 工作手册：硬规则、commit 格式、常见错误（动代码前先读） |
+| [`docs/zh/1-for-ai/codebase_map.md`](docs/zh/1-for-ai/codebase_map.md) | 基础设施唯一权威地图（替代目录扫描） |
 | 每层的 `README.md` | 该层职责、数据流、目录地图 |
-| [`docs/zh/progress/`](docs/zh/progress/) | 进度索引、NEED_TO_DO、Phase 4/5 计划 |
-| [`docs/zh/references/`](docs/zh/references/) | 模型下载机制、Wiki 内部机制 |
+| [`docs/zh/2-progress/`](docs/zh/2-progress/) | 进度索引、NEED_TO_DO、各 Phase 计划 |
+| [`docs/zh/1-for-ai/model_downloads.md`](docs/zh/1-for-ai/model_downloads.md) | 模型下载机制（aria2c + checksum） |
+| [`docs/zh/1-for-ai/wiki-internals.md`](docs/zh/1-for-ai/wiki-internals.md) | Wiki 内部机制（Vault 结构、LLM 调用流程） |
 | `CHANGELOG.md` | release-please 自动维护 |
 
 ## 硬约束

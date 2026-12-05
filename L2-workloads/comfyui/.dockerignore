@@ -1,0 +1,6 @@
+# The image only needs Dockerfile and the entrypoint from this context.
+# Everything else (setup.sh, workflows, user-scripts, extra_model_paths)
+# arrives at runtime via bind mounts declared in docker-compose.yml.
+*
+!Dockerfile
+!docker-entrypoint.sh

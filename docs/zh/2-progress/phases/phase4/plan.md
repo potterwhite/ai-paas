@@ -1,7 +1,7 @@
 # Phase 4 — GPU Router / Orchestrator
 
 > **Status:** Design complete, implementation ready | **Created:** 2026-04-05
-
+> **English version：** [English →](../../../en/2-progress/phases/phase4/plan.md)
 
 ---
 

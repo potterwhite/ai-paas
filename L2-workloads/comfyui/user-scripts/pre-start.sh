@@ -23,7 +23,8 @@
 
 # ==============================================================================
 # ComfyUI pre-start hook — auto-install nodes + download models
-# Called by yanwk/comfyui-boot entrypoint BEFORE ComfyUI starts.
+# Called by the self-built image entrypoint (L2-workloads/comfyui/docker-entrypoint.sh)
+# BEFORE ComfyUI starts.
 #
 # This file is mounted read-only into /root/user-scripts/pre-start.sh via
 # docker-compose.yml. On first boot (or after a git clone + docker compose up),

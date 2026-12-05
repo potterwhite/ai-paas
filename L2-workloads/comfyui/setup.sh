@@ -328,7 +328,7 @@ install_node "ComfyUI-MuseTalk" \
 echo "  [deps] Checking MuseTalk Python dependencies..."
 
 # -- chumpy: setup.py does `import pip` which fails in Python 3.13+ isolated build env
-if ! python3.13 -c "import chumpy" 2>/dev/null; then
+if ! python3 -c "import chumpy" 2>/dev/null; then
     echo "  [install] chumpy (--no-build-isolation workaround for Python 3.13)..."
     pip install chumpy --no-build-isolation --quiet
     echo "  [done] chumpy"
@@ -336,12 +336,12 @@ fi
 
 # -- mmcv 2.2.0: setup.py uses locals()['__version__'] pattern broken in Python 3.13
 #    Build with MMCV_WITH_OPS=0 (no CUDA ops needed for MuseTalk's mmpose usage)
-if ! python3.13 -c "import mmcv" 2>/dev/null; then
+if ! python3 -c "import mmcv" 2>/dev/null; then
     echo "  [install] mmcv 2.2.0 (patching setup.py locals() bug for Python 3.13)..."
     MMCV_TMP=$(mktemp -d)
     curl -sL "https://files.pythonhosted.org/packages/e9/a2/57a733e7e84985a8a0e3101dfb8170fc9db92435c16afad253069ae3f9df/mmcv-2.2.0.tar.gz" \
         | tar -xz -C "$MMCV_TMP"
-    python3.13 -c "
+    python3 -c "
 path = '${MMCV_TMP}/mmcv-2.2.0/setup.py'
 old = '''def get_version():
     version_file = 'mmcv/version.py'
@@ -362,19 +362,19 @@ content = content.replace('except DistributionNotFound:', 'except (DistributionN
 with open(path, 'w') as f:
     f.write(content)
 "
-    cd "${MMCV_TMP}/mmcv-2.2.0" && MMCV_WITH_OPS=0 python3.13 -m pip install . --no-build-isolation --quiet
+    cd "${MMCV_TMP}/mmcv-2.2.0" && MMCV_WITH_OPS=0 python3 -m pip install . --no-build-isolation --quiet
     cd "$NODES_DIR"
     rm -rf "$MMCV_TMP"
     echo "  [done] mmcv"
 fi
 
 # -- xtcocotools 1.14.3: same locals() bug in setup.py
-if ! python3.13 -c "import xtcocotools" 2>/dev/null; then
+if ! python3 -c "import xtcocotools" 2>/dev/null; then
     echo "  [install] xtcocotools 1.14.3 (patching setup.py locals() bug for Python 3.13)..."
     XTCOCO_TMP=$(mktemp -d)
     curl -sL "https://files.pythonhosted.org/packages/6c/79/ff409182e7c6b49299cbd7ee9ac8a14bb7174827b8c0616248fd897cf5c0/xtcocotools-1.14.3.tar.gz" \
         | tar -xz -C "$XTCOCO_TMP"
-    python3.13 -c "
+    python3 -c "
 path = '${XTCOCO_TMP}/xtcocotools-1.14.3/setup.py'
 old = '''def get_version():
     with open(version_file, 'r') as f:
@@ -400,14 +400,14 @@ with open(path, 'r') as f:
 with open(path, 'w') as f:
     f.write(content.replace(old, new))
 "
-    cd "${XTCOCO_TMP}/xtcocotools-1.14.3" && python3.13 -m pip install . --no-build-isolation --quiet
+    cd "${XTCOCO_TMP}/xtcocotools-1.14.3" && python3 -m pip install . --no-build-isolation --quiet
     cd "$NODES_DIR"
     rm -rf "$XTCOCO_TMP"
     echo "  [done] xtcocotools"
 fi
 
 # -- mmpose --no-deps (avoids re-triggering broken xtcocotools/mmcv from its dep resolver)
-if ! python3.13 -c "import mmpose" 2>/dev/null; then
+if ! python3 -c "import mmpose" 2>/dev/null; then
     echo "  [install] mmpose + helpers..."
     pip install mmpose --no-deps --quiet
     pip install json-tricks munkres --quiet
@@ -417,14 +417,14 @@ fi
 # -- mmdet: required by mmpose at import time (rtmo_head.py)
 #    mmdet 3.1.0 has a hardcoded mmcv_maximum_version='2.1.0' check that rejects mmcv 2.2.0.
 #    We install --no-deps and patch the version gate to allow mmcv<2.3.0.
-if ! python3.13 -c "import mmdet" 2>/dev/null; then
+if ! python3 -c "import mmdet" 2>/dev/null; then
     echo "  [install] mmdet 3.1.0..."
     pip install "mmdet==3.1.0" --no-deps --quiet
 fi
 # NOTE: locate __init__.py via find_spec, NOT `import mmdet` — importing it here
 #       trips the very version assertion we are about to patch, and under `set -e`
 #       a failing command substitution aborts the whole script.
-MMDET_INIT=$(python3.13 -c "import importlib.util as u; s = u.find_spec('mmdet'); print(s.origin if s else '')" 2>/dev/null || true)
+MMDET_INIT=$(python3 -c "import importlib.util as u; s = u.find_spec('mmdet'); print(s.origin if s else '')" 2>/dev/null || true)
 if [ -n "$MMDET_INIT" ] && grep -q "mmcv_maximum_version = '2.1.0'" "$MMDET_INIT" 2>/dev/null; then
     echo "  [patch] mmdet: widening mmcv_maximum_version to 2.3.0..."
     sed -i "s/mmcv_maximum_version = '2.1.0'/mmcv_maximum_version = '2.3.0'/" "$MMDET_INIT"
@@ -434,7 +434,7 @@ fi
 # -- Remaining safe MuseTalk runtime deps
 for pkg in accelerate soundfile ffmpeg-python pydub more-itertools face-alignment; do
     mod=$(echo "$pkg" | tr '-' '_' | sed 's/ffmpeg_python/ffmpeg/;s/face_alignment/face_alignment/')
-    if ! python3.13 -c "import $mod" 2>/dev/null; then
+    if ! python3 -c "import $mod" 2>/dev/null; then
         echo "  [install] $pkg..."
         pip install "$pkg" --quiet
     fi

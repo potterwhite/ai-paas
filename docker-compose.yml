@@ -153,7 +153,8 @@ services:
   # 5. ComfyUI — Visual generation (video / digital human)
   #    Phase 3 Step 3.2 — image tested 2026-03-31
   #    Phase 3 Step 3.3 — CogVideoX-5B workflow; CLI_ARGS fixed 2026-04-01
-  #    Image: yanwk/comfyui-boot:cu130-slim-v2 (CUDA 13.0 native, slim)
+  #    Image: self-built from L2-workloads/comfyui (ubuntu:24.04 base, CUDA 13.0
+  #    via PyTorch wheels); image tag is the pinned ComfyUI commit SHA
   #    Port: 8188 (ComfyUI default)
   #    ⚠️ NEVER start while ai_vllm is running — VRAM exclusive
   #    restart: no — must be started manually (Phase 2 /gpu panel or CLI)
@@ -166,7 +167,15 @@ services:
   # First creation: `docker compose --profile comfyui up -d comfyui`
   # Profile: comfyui | Port: 8188 | No auto-restart
   comfyui:
-    image: yanwk/comfyui-boot:cu130-slim-v2
+    # Self-built image: plain ubuntu base, SHA-pinned ComfyUI baked in as a
+    # seeding bundle. The same full SHA is the image tag, so a version bump is
+    # a single .env change. Optional build args: PIP_INDEX_URL, HTTP(S)_PROXY.
+    build:
+      context: ./L2-workloads/comfyui
+      args:
+        COMFYUI_COMMIT: ${COMFYUI_COMMIT:-6e8488ef986067631e9c86e2a14360644b105663}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+    image: comfyui-local:${COMFYUI_COMMIT:-6e8488ef986067631e9c86e2a14360644b105663}
     container_name: ai_comfyui
     profiles: ["comfyui"]   # Keep out of COMPOSE_PROFILES — Router schedules this
     restart: "no"

@@ -1,5 +1,5 @@
-- **归档规则在 guide.md Section 2，不在此处** — 请读 `docs/zh/guide.md` ← 始终保留这行
-- **归档操作**：将已完成的 items 按日期归档到 `docs/zh/progress/task-logs/NEED_TO_DO_ARCHIVED_YYYY-MM-DD.md`。每次 append 到最后，当日完成当日归档。
+- **归档规则在 guide.md Section 2，不在此处** — 请读 `docs/en/1-for-ai/guide.md` ← 始终保留这行
+- **归档操作**：将已完成的 items 按日期归档到 `docs/zh/2-progress/task-logs/NEED_TO_DO_ARCHIVED_YYYY-MM-DD.md`。每次 append 到最后，当日完成当日归档。
 - **在此文档中的 items 都是未完成的**。
 - **每次开始工作前先读取此文件**，了解当前待办状态。
 
@@ -12,6 +12,12 @@
 ### 长期目标
 
 - **MCP/Skills 集成**：将 MCP server 对接到 vLLM 的 tool calling 能力（`--enable-auto-tool-choice --tool-call-parser hermes`），使 OpenClaw 能使用外部工具
+
+---
+
+### 进行中工作
+
+- [ ] **ComfyUI 自建镜像替换 yanwk**（分支 `feat/comfyui-self-built-image`）：Dockerfile/entrypoint/compose 已写完，**尚未 build、未 recreate、未跑 10 工作流回归**。待办：`docker compose build comfyui`（约 18 分钟）→ 空 workdir 播种验证 → pre-start 自愈 → 全量回归（重点 MiniMax H3 Triton JIT、mmcv 3.12 源码安装）。完整计划见 PKB `progress-DEPLOY-comfyui自建镜像替换yanwk.md`
 
 ---
 
