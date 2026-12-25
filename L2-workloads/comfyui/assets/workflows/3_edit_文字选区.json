@@ -1,0 +1,313 @@
+{
+  "id": "sam3-text-mask",
+  "revision": 0,
+  "last_node_id": 88,
+  "last_link_id": 119,
+  "nodes": [
+    {
+      "id": 45,
+      "type": "LoadImage",
+      "pos": [
+        50,
+        680
+      ],
+      "size": [
+        430,
+        410
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            112
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "",
+        "image"
+      ],
+      "title": "Original image"
+    },
+    {
+      "id": 81,
+      "type": "CheckpointLoaderSimple",
+      "pos": [
+        1200,
+        1950
+      ],
+      "size": [
+        360,
+        100
+      ],
+      "flags": {},
+      "order": 29,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            111
+          ]
+        },
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            114
+          ]
+        },
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CheckpointLoaderSimple"
+      },
+      "widgets_values": [
+        "sam3.1_multiplex_fp16.safetensors"
+      ],
+      "title": "SAM3.1 checkpoint"
+    },
+    {
+      "id": 82,
+      "type": "CLIPTextEncode",
+      "pos": [
+        1600,
+        1950
+      ],
+      "size": [
+        360,
+        160
+      ],
+      "flags": {},
+      "order": 30,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 114
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            113
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "widgets_values": [
+        "wheel"
+      ],
+      "title": "Text describing the object to select"
+    },
+    {
+      "id": 80,
+      "type": "SAM3_Detect",
+      "pos": [
+        2000,
+        1950
+      ],
+      "size": [
+        360,
+        210
+      ],
+      "flags": {},
+      "order": 39,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 111
+        },
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 112
+        },
+        {
+          "name": "conditioning",
+          "shape": 7,
+          "type": "CONDITIONING",
+          "link": 113
+        }
+      ],
+      "outputs": [
+        {
+          "name": "masks",
+          "type": "MASK",
+          "links": [
+            118
+          ]
+        },
+        {
+          "name": "bboxes",
+          "type": "BOUNDING_BOX",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SAM3_Detect"
+      },
+      "widgets_values": [
+        0.5,
+        2,
+        false
+      ],
+      "title": "Text-guided automatic mask; false = union of detections"
+    },
+    {
+      "id": 87,
+      "type": "MaskToImage",
+      "pos": [
+        2420,
+        1950
+      ],
+      "size": [
+        220,
+        60
+      ],
+      "flags": {},
+      "order": 31,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 118
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            119
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MaskToImage"
+      },
+      "widgets_values": [],
+      "title": "Mask to preview image"
+    },
+    {
+      "id": 88,
+      "type": "SaveImage",
+      "pos": [
+        2740,
+        1950
+      ],
+      "size": [
+        520,
+        480
+      ],
+      "flags": {},
+      "order": 32,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 119
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "sam3_mask"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "sam3_mask"
+      },
+      "title": "Mask preview (white = selected)"
+    }
+  ],
+  "links": [
+    [
+      111,
+      81,
+      0,
+      80,
+      0,
+      "MODEL"
+    ],
+    [
+      112,
+      45,
+      0,
+      80,
+      1,
+      "IMAGE"
+    ],
+    [
+      113,
+      82,
+      0,
+      80,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      114,
+      81,
+      1,
+      82,
+      0,
+      "CLIP"
+    ],
+    [
+      118,
+      80,
+      0,
+      87,
+      0,
+      "MASK"
+    ],
+    [
+      119,
+      87,
+      0,
+      88,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {},
+  "version": 0.4
+}

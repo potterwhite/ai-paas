@@ -2731,8 +2731,11 @@ async def comfyui_page():
   </div>
 
   <div id="comfyui-actions" style="display:none;gap:10px;flex-wrap:wrap;margin-bottom:16px">
-    <a href="http://192.168.0.19:8188" target="_blank" class="btn btn-primary">
-      🎨 打开 ComfyUI 界面
+    <a href="http://192.168.0.19:8188/client/" target="_blank" class="btn btn-primary">
+      🎨 AIGC 创作台
+    </a>
+    <a href="http://192.168.0.19:8188" target="_blank" class="btn btn-ghost">
+      🛠 ComfyUI 后台
     </a>
     <a href="/gpu" class="btn btn-ghost">
       ⚡ 去 GPU 页面
@@ -2759,8 +2762,11 @@ async def comfyui_page():
   </div>
 
   <div id="comfyui-actions-default" style="display:none;gap:10px;flex-wrap:wrap">
-    <a href="http://192.168.0.19:8188" target="_blank" class="btn btn-primary">
-      🎨 打开 ComfyUI 界面
+    <a href="http://192.168.0.19:8188/client/" target="_blank" class="btn btn-primary">
+      🎨 AIGC 创作台
+    </a>
+    <a href="http://192.168.0.19:8188" target="_blank" class="btn btn-ghost">
+      🛠 ComfyUI 后台
     </a>
     <a href="/gpu" class="btn btn-ghost">
       ⚡ 去 GPU 页面

@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 2,
+  "id": "h3-image-edit",
+  "name": "2_edit_参考图改图",
+  "description": "以整张参考图为基础重新生成，适合换风格、背景、姿态或整体设计；不保证只改指定部位。精确修改眼睛、尾巴等局部时，请先用 3_edit_文字选区，再用 4_edit_局部修复。",
+  "mode": "edit",
+  "promptMaxLength": 20000,
+  "requiredFields": ["prompt"],
+  "candidates": {"min": 1, "max": 8, "default": 1},
+  "resolutionMode": "dynamic-megapixels",
+  "defaults": {"prompt": "", "seedMode": "random"},
+  "upload": {"maxBytes": 31457280},
+  "bindings": {
+    "prompt": {
+      "node": "43",
+      "classType": "PrimitiveStringMultiline",
+      "input": "value",
+      "type": "string",
+      "label": "整体修改指令",
+      "default": "",
+      "multiline": true,
+      "hint": "这里是整图重绘：适合换风格、背景、姿态或整体设计，不保证区域外保持不变。只改某个局部时，请改用 4_edit_局部修复。"
+    },
+    "promptExpansion": {
+      "node": "61",
+      "classType": "PrimitiveBoolean",
+      "input": "value",
+      "type": "boolean",
+      "label": "启用指令扩写（PE）",
+      "default": true,
+      "hint": "短指令、希望模型补全细节时可开；指令已具体、要求严格照做、做对照测试或想减少耗时和显存时可关。PE 只改写文字，不会改变图片或 mask。"
+    },
+    "megapixels": {
+      "node": "56",
+      "classType": "ResizeImageMaskNode",
+      "input": "resize_type.megapixels",
+      "type": "number",
+      "label": "处理总像素（MP）",
+      "options": [4, 8, 16],
+      "default": 4,
+      "hint": "越高通常越慢、越占显存。可先用 4 MP 探索效果，再用更高分辨率重新生成；它不是只改变下载图片的尺寸。"
+    },
+    "seed": {
+      "node": "38",
+      "classType": "KSampler",
+      "input": "seed",
+      "type": "integer",
+      "label": "起始 seed"
+    }
+  },
+  "inputs": {
+    "source": {
+      "node": "45",
+      "classType": "LoadImage",
+      "input": "image",
+      "role": "source",
+      "label": "参考原图",
+      "required": true,
+      "maxBytes": 31457280,
+      "hint": "整张图都会参与重新生成；如果只想修改局部，请切换到 4_edit。"
+    }
+  },
+  "outputNodes": ["9"]
+}

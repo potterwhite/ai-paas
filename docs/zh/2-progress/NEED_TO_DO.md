@@ -17,7 +17,7 @@
 
 ### 进行中工作
 
-- [ ] **ComfyUI 自建镜像替换 yanwk**（分支 `feat/comfyui-self-built-image`）：Dockerfile/entrypoint/compose 已写完，**尚未 build、未 recreate、未跑 10 工作流回归**。待办：`docker compose build comfyui`（约 18 分钟）→ 空 workdir 播种验证 → pre-start 自愈 → 全量回归（重点 MiniMax H3 Triton JIT、mmcv 3.12 源码安装）。完整计划见 PKB `progress-DEPLOY-comfyui自建镜像替换yanwk.md`
+- [ ] **ComfyUI 自建镜像替换 yanwk**（分支 `feat/comfyui-self-built-image`）：已并入 comfyui-docker v0.4.1 的资产清单/下载工具链/同源 BFF/客户端；backend 34 项、client 36 项测试通过。镜像构建已完成前 6 层（torch + requirements + manager），**第 7-11 层未完成，尚未 recreate / smoke / 工作流回归**。构建入口复用既有 `prepare`（首次自动 `up --build`）与 `rebuild-comfyui`（先 build 再重置 workdir），没有新增 paas 命令。完整计划见 PKB `progress-DEPLOY-comfyui自建镜像替换yanwk.md`
 
 ---
 

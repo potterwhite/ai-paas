@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 2,
+  "id": "image-composite",
+  "name": "5_edit_独立区域合成",
+  "description": "不运行生成模型：把候选图按原图尺寸缩放，再用 mask 贴回原图；适合合成已生成或外部编辑好的候选，mask 外保留原图像素。",
+  "mode": "composite",
+  "candidates": {"min": 1, "max": 1, "default": 1},
+  "bindings": {
+    "colorStrength": {
+      "node": "12",
+      "classType": "ColorTransfer",
+      "input": "strength",
+      "type": "number",
+      "label": "色彩匹配强度",
+      "options": [0, 0.25, 0.5, 0.75, 1],
+      "default": 0.5,
+      "hint": "只调整颜色统计，不运行生成模型，也不能自动校正透视、大小或边缘。设为 0 可关闭。"
+    }
+  },
+  "inputs": {
+    "source": {
+      "node": "1",
+      "classType": "LoadImage",
+      "input": "image",
+      "role": "source",
+      "label": "原图 / 合成目标",
+      "required": true,
+      "maxBytes": 31457280,
+      "hint": "这是保留 mask 外像素的底图。"
+    },
+    "candidate": {
+      "node": "2",
+      "classType": "LoadImage",
+      "input": "image",
+      "role": "candidate",
+      "label": "候选图 / 合成来源",
+      "required": true,
+      "maxBytes": 31457280,
+      "hint": "这张图会被缩放并贴到原图的白色 mask 区域；不会重新生成内容。"
+    },
+    "mask": {
+      "node": "3",
+      "classType": "LoadImageMask",
+      "input": "image",
+      "role": "mask",
+      "label": "合成区域 mask（白色使用候选图）",
+      "required": true,
+      "maxBytes": 31457280
+    }
+  },
+  "outputNodes": ["9"]
+}

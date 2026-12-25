@@ -84,9 +84,6 @@ main() {
         rebuild-comfyui)
             rebuild_comfyui
             ;;
-        build-comfyui-image)
-            build_comfyui_image
-            ;;
         fix-permissions)
             fix_permissions
             ;;

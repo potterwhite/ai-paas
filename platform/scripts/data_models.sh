@@ -264,8 +264,9 @@ prepare_comfyui() {
     echo "    6. Workflow sync          — copy to Browse UI"
     echo "    7. MiniMax-H3 FL2VA + Image — ~68 GB (video 6 files + 4K image 3 files)"
     echo "    8. MuseTalk               — ~4.2 GB (UNet + Whisper + SD-VAE + DWPose)"
+    echo "    9. comfyui-docker v0.4.1 — ~29 GB (H3 int8 text encoder + SAM3 mask model + 6 canvas workflows)"
     echo ""
-    echo "  Total  : ~120 GB — existing files with valid checksums are skipped"
+    echo "  Total  : ~149 GB — existing files with valid checksums are skipped"
     echo ""
 
     if ! confirm "Proceed with download?"; then
@@ -395,7 +396,7 @@ prepare_comfyui() {
         fi
 
         cd "${REPO_ROOT}"
-        docker compose -f "${DOCKER_COMPOSE_FILE}" --profile comfyui up -d comfyui
+        docker compose -f "${DOCKER_COMPOSE_FILE}" --profile comfyui up -d --build comfyui
         echo ""
         log_info "Waiting for container to become ready..."
         sleep 5
@@ -459,17 +460,30 @@ prepare_comfyui() {
 
     if [[ $exit_code -eq 0 ]]; then
         log_info "All preset models downloaded successfully."
+        echo ""
+        log_info "Verifying comfyui-docker v0.4.1 manifest assets (models + AIGC workflows)..."
+        echo "────────────────────────────────────────────────────────"
+        docker exec ai_comfyui /opt/prepare/scripts/prepare-runner.sh cached
+        exit_code=$?
+        echo "────────────────────────────────────────────────────────"
+        echo ""
+    fi
+
+    if [[ $exit_code -eq 0 ]]; then
+        log_info "Manifest assets verified; ComfyUI is fully prepared."
         log_info "Next steps:"
-        echo "  - To use ComfyUI UI : open http://localhost:8188"
+        echo "  - ComfyUI UI        : http://localhost:8188"
+        echo "  - AIGC creation UI  : http://localhost:8188/client/"
         echo "  - To switch back to vLLM: ./paas-controller.sh stop && ./paas-controller.sh start"
     else
-        log_error "setup.sh exited with code ${exit_code}."
+        log_error "ComfyUI preparation exited with code ${exit_code}."
         echo ""
-        log_info "The failures are listed above -- setup.sh printed them straight to"
-        log_info "this terminal, so 'logs ai_comfyui' will not show them."
+        log_info "The failures are listed above -- setup.sh and prepare-runner print"
+        log_info "straight to this terminal, so 'logs ai_comfyui' will not show them."
         log_info "To retry (partial downloads resume from where they stopped):"
         log_info "  ./paas-controller.sh prepare"
         log_info "  docker exec -it ai_comfyui bash ${container_setup_sh}   # setup.sh only"
+        log_info "  docker exec -it ai_comfyui /opt/prepare/scripts/prepare-runner.sh cached"
     fi
 
     # Propagate the failure: without this the function returns 0 and `prepare`
@@ -1212,15 +1226,23 @@ rebuild_comfyui() {
         return 0
     fi
 
-    # Step 1: Stop ComfyUI container
-    log_info "Stopping ComfyUI container..."
+    # Step 1: Build the current image. Compose reads the same root .env as the
+    # rest of ai-paas, so mirrors/proxies need no separate comfyui command.
+    log_info "Building current ComfyUI image..."
     cd "${REPO_ROOT}"
+    if ! docker compose -f "${DOCKER_COMPOSE_FILE}" build comfyui; then
+        log_error "ComfyUI image build failed; nothing was wiped."
+        return 1
+    fi
+
+    # Step 2: Stop ComfyUI container
+    log_info "Stopping ComfyUI container..."
     docker compose -f "${DOCKER_COMPOSE_FILE}" --profile comfyui stop comfyui 2>/dev/null || true
     if docker ps -a --format "{{.Names}}" | grep -q "^ai_comfyui$"; then
         docker rm ai_comfyui 2>/dev/null || true
     fi
 
-    # Step 2: Wipe comfyui_workdir (custom nodes + ComfyUI state)
+    # Step 3: Wipe comfyui_workdir (custom nodes + ComfyUI state)
     local workdir="${DATA_DIR}/comfyui_workdir"
     if [[ -d "$workdir" ]]; then
         log_info "Wiping comfyui_workdir (fixing permissions first)..."
@@ -1230,7 +1252,7 @@ rebuild_comfyui() {
     fi
     mkdir -p "$workdir"
 
-    # Step 3: Re-run prepare_comfyui (starts container + runs setup.sh)
+    # Step 4: Re-run prepare_comfyui (starts container + runs setup.sh)
     echo ""
     log_info "Launching container and running setup.sh..."
     prepare_comfyui

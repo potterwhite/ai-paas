@@ -168,15 +168,20 @@ services:
   # Profile: comfyui | Port: 8188 | No auto-restart
   comfyui:
     # Self-built image: plain ubuntu base, SHA-pinned ComfyUI baked in as a
-    # seeding bundle. The same full SHA is the image tag, so a version bump is
-    # a single .env change. Optional build args: PIP_INDEX_URL, PIP_FIND_LINKS,
-    # HTTP(S)_PROXY. `./paas-controller.sh build-comfyui-image` can suggest
-    # mainland-China pip mirrors when these are unset.
+    # seeding bundle. Build layers, the prepare toolkit and the browser client
+    # follow the standalone comfyui-docker v0.4.1 project; the runtime contract
+    # (root, /root/ComfyUI, pre-start hook, CLI_ARGS) is ai-paas-owned. The
+    # same full SHA is the image tag, so a version bump is a single .env change.
+    # Optional build args: APT_MIRROR, PIP_INDEX_URL, PIP_EXTRA_INDEX_URL,
+    # PIP_FIND_LINKS, HTTP(S)_PROXY, all read from the root ai-paas .env.
+    # `prepare` builds it on first start; `rebuild-comfyui` rebuilds explicitly.
     build:
       context: ./L2-workloads/comfyui
       args:
         COMFYUI_COMMIT: ${COMFYUI_COMMIT:-6e8488ef986067631e9c86e2a14360644b105663}
+        APT_MIRROR: ${APT_MIRROR:-}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+        PIP_EXTRA_INDEX_URL: ${PIP_EXTRA_INDEX_URL:-}
         PIP_FIND_LINKS: ${PIP_FIND_LINKS:-}
     image: comfyui-local:${COMFYUI_COMMIT:-6e8488ef986067631e9c86e2a14360644b105663}
     container_name: ai_comfyui
@@ -188,6 +193,7 @@ services:
       - ${MODELS_PATH:-./models}/comfyui:/root/ComfyUI/models        # ComfyUI models — set MODELS_PATH in .env
       - ${COMFYUI_MODELS_HDD:-/dev/null}:/mnt/hdd_models                     # Optional: secondary HDD mount
       - ./L4-state/comfyui_workdir:/root/ComfyUI                          # ComfyUI state + installed custom nodes
+      - ./L4-state/comfyui_tracking:/data/tracking                            # BFF SQLite ledger (survives workdir reset)
       - ./L2-workloads/comfyui/extra_model_paths.yaml:/root/ComfyUI/extra_model_paths.yaml
       - ./L2-workloads/comfyui/workflows:/root/ComfyUI/workflows              # Pre-bundled workflows (git-tracked)
       - ./L2-workloads/comfyui/setup.sh:/root/ComfyUI/setup.sh:ro        # Auto-setup script (git-tracked)
@@ -201,6 +207,14 @@ services:
       - COMFYUI_MODELS_HDD=/mnt/hdd_models                                    # HDD mount path inside container
       - HF_TOKEN=${HF_TOKEN:-}                                                 # Optional: HuggingFace token for gated models
       - TZ=Asia/Hong_Kong                                                      # Container timezone (Hong Kong)
+      # Browser BFF (same-origin /client-api/v1) and its durable ledger.
+      - COMFY_APP_VERSION=${COMFYUI_COMMIT:-6e8488ef986067631e9c86e2a14360644b105663}
+      - COMFY_LEDGER_DB=/data/tracking/ledger.sqlite3
+      - COMFY_PREPARE_HOME=/opt/prepare
+      - HF_ENDPOINT=${HF_ENDPOINT:-}
+      - HTTP_PROXY=${HTTP_PROXY:-}
+      - HTTPS_PROXY=${HTTPS_PROXY:-}
+      - NO_PROXY=${NO_PROXY:-localhost,127.0.0.1}
     deploy:
       resources:
         reservations:

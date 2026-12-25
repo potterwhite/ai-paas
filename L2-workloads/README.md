@@ -29,12 +29,16 @@
    ai_comfyui 读：
    ├─ /models            ← 宿主 MODELS_PATH/comfyui（/Development 独立盘）
    ├─ /root/ComfyUI      ← L4-state/comfyui_workdir（工作区、custom_nodes，git-ignored）
-   ├─ /root/ComfyUI/workflows      ← 本目录 workflows/（git 跟踪的预置工作流）
+   ├─ /root/ComfyUI/workflows      ← 本目录 workflows/（git 跟踪的 10 个预置工作流）
    ├─ /root/ComfyUI/extra_model_paths.yaml ← 本目录同名文件
    ├─ /root/ComfyUI/setup.sh       ← 本目录 setup.sh（:ro，容器启动装节点/下权重）
    ├─ /root/user-scripts           ← 本目录 user-scripts/（pre-start.sh pip 自愈）
-   └─ /root/ComfyUI/libs           ← platform/libs（:ro，aria2c 下载封装）
+   ├─ /root/ComfyUI/libs           ← platform/libs（:ro，aria2c 下载封装）
+   └─ /data/tracking               ← L4-state/comfyui_tracking（BFF SQLite 账本）
 ```
+镜像内另带 comfyui-docker v0.4.1 的 prepare 工具链（`/opt/prepare`）与同源 BFF/客户端：
+工作流资产在启动时自愈，BFF 同步进 `custom_nodes/comfyui_docker_bff`，浏览器入口为
+`http://localhost:8188/client/`。
 
 ### HivisionIDPhotos（`idphoto/`）— 空壳容器模式，matting 的模板
 ```
@@ -54,6 +58,11 @@ comfyui/
 ├── setup.sh                 # 容器内安装脚本（节点 + 权重，8 步）
 ├── user-scripts/pre-start.sh# 启动前 pip 自愈 + Manager 启用
 ├── workflows/               # 预置工作流 01-10 + 素材（git 跟踪，webapp 只读挂载）
+├── manifests/               # comfyui-docker v0.4.1 资产清单（模型 + 画布工作流）
+├── assets/workflows/        # v0.4.1 捆绑工作流 + api/ 模板
+├── lib/ + scripts/          # manifest 下载引擎 + prepare runner
+├── backend/                 # 同源 BFF（/client-api/v1）
+├── client/                  # AIGC 创作台（构建时装入 /client/）
 └── extra_model_paths.yaml   # ComfyUI 模型路径映射
 idphoto/
 ├── Dockerfile               # 故意的空壳：cuda 基础镜像 + 系统库

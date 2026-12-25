@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 2,
+  "id": "sam3-text-mask",
+  "name": "3_edit_文字选区",
+  "description": "用 eye、tail、wheel 等文字找出物体并生成黑白 mask；本身不修改图片。确认或补涂选区后，再进入 4_edit_局部修复。",
+  "mode": "sam",
+  "promptMaxLength": 2000,
+  "requiredFields": ["samQuery"],
+  "candidates": {"min": 1, "max": 1, "default": 1},
+  "bindings": {
+    "samQuery": {
+      "node": "82",
+      "classType": "CLIPTextEncode",
+      "input": "text",
+      "type": "string",
+      "label": "要选择的物体",
+      "default": "wheel",
+      "placeholder": "例如 wheel、car window、scratch",
+      "hint": "这里只填写选区目标，例如 tail、head、wheel；它不是图像修改指令，也不会直接改变图片。"
+    }
+  },
+  "inputs": {
+    "source": {
+      "node": "45",
+      "classType": "LoadImage",
+      "input": "image",
+      "role": "source",
+      "label": "用于自动选区的原图",
+      "required": true,
+      "maxBytes": 31457280,
+      "hint": "生成结果是黑白选区预览，不是修复后的图片。采用选区后会进入 4_edit，可再手涂修正。"
+    }
+  },
+  "outputNodes": ["88"]
+}

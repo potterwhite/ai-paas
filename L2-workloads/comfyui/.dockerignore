@@ -1,6 +1,13 @@
-# The image only needs Dockerfile and the entrypoint from this context.
+# The image needs the entrypoint plus the prepare toolkit and browser client.
 # Everything else (setup.sh, workflows, user-scripts, extra_model_paths)
-# arrives at runtime via bind mounts declared in docker-compose.yml.
+# arrives at runtime via bind mounts declared in docker-compose.yml, so it
+# is deliberately kept out of the build context.
 *
 !Dockerfile
 !docker-entrypoint.sh
+!manifests
+!assets
+!lib
+!scripts
+!backend
+!client

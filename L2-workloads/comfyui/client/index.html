@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AIGC创作台 · ComfyUI</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">AI</span>
+      <div>
+        <h1>AIGC创作台</h1>
+        <p>多方案生成、局部修复、选图续改与前后对比。</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="quiet-badge">持久化批次</span>
+      <a class="text-link" href="/" target="_blank" rel="noopener">ComfyUI 高级界面 ↗</a>
+    </div>
+  </header>
+
+  <div id="fatal-error" class="alert alert-error page-error" hidden></div>
+
+  <main class="layout">
+    <section class="card input-card" aria-labelledby="input-heading">
+      <div class="card-heading">
+        <div>
+          <span class="step-label">01 / 创建</span>
+          <h2 id="input-heading">新任务</h2>
+        </div>
+        <select id="workflow-select" class="workflow-select" aria-label="工作流" disabled></select>
+      </div>
+      <p id="workflow-description" class="card-description"></p>
+
+      <form id="job-form" novalidate>
+        <fieldset id="inputs-fieldset" class="form-fieldset composer-form">
+          <section id="source-section" class="form-section" hidden>
+            <div class="section-heading">
+              <span id="source-step" class="section-step">1</span>
+              <h3 id="source-heading">选择图片</h3>
+            </div>
+            <div id="input-slots" class="input-slots"></div>
+
+            <div id="mask-workspace" class="mask-workspace" hidden>
+              <div class="mask-summary">
+                <img id="mask-summary-preview" class="mask-summary-thumb" alt="当前 mask 预览" hidden>
+                <span id="mask-summary-placeholder" class="mask-summary-placeholder">＋</span>
+                <div class="mask-summary-copy">
+                  <strong id="mask-status-title">尚未选择修复区域</strong>
+                  <p id="mask-status-detail" class="hint">可以上传黑白 mask、用文字生成选区，或直接手涂。白色区域表示选中。</p>
+                </div>
+                <div class="mask-summary-actions">
+                  <button id="upload-mask-btn" class="button button-quiet" type="button">上传黑白 mask</button>
+                  <button id="toggle-mask-editor" class="button button-secondary" type="button">开始手涂</button>
+                  <button id="clear-mask" class="button button-quiet" type="button" hidden>清空</button>
+                </div>
+                <input id="mask-file-input" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden>
+              </div>
+
+              <div id="mask-editor-body" class="mask-editor-body" hidden>
+                <div class="mask-toolbar">
+                  <button class="button button-quiet mask-tool" type="button" data-mask-tool="brush">笔刷</button>
+                  <button class="button button-quiet mask-tool" type="button" data-mask-tool="rectangle">框选</button>
+                  <button class="button button-quiet mask-tool" type="button" data-mask-tool="eraser">擦除</button>
+                  <label class="brush-size">粗细 <input id="brush-size" type="range" min="8" max="240" value="64"></label>
+                  <button id="undo-mask" class="button button-quiet" type="button">撤销</button>
+                </div>
+                <canvas id="mask-canvas" width="512" height="512" aria-label="Mask 绘制区域"></canvas>
+                <p class="hint">红色覆盖表示选中区域；提交时按原图尺寸导出黑白 PNG。手涂或外部 mask 已就绪时，可以跳过 SAM3。</p>
+
+                <div id="sam-quick" class="sam-quick" hidden>
+                  <label for="sam-query">SAM3 文字选区</label>
+                  <div class="inline-action">
+                    <input id="sam-query" type="text" value="wheel" placeholder="要选择的物体，例如 wheel、tail、head">
+                    <button id="sam-preview-btn" class="button button-secondary" type="button">生成选区</button>
+                  </div>
+                  <p class="hint">例如 tail 或 head。生成新选区不会自动替换当前 mask；请在结果下方点击“采用并替换当前 mask”。</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="prompt-section" class="form-section">
+            <div class="section-heading">
+              <span id="prompt-step" class="section-step">1</span>
+              <h3 id="prompt-heading">描述目标</h3>
+            </div>
+            <div id="prompt-fields"></div>
+          </section>
+
+          <section id="settings-section" class="form-section settings-section">
+            <div class="section-heading">
+              <span id="settings-step" class="section-step">2</span>
+              <h3 id="settings-heading">生成设置</h3>
+            </div>
+            <div id="advanced-fields" class="advanced-fields"></div>
+
+            <div class="parameter-grid">
+              <div class="field" id="count-wrap" hidden>
+                <label for="count">候选数量</label>
+                <select id="count"></select>
+              </div>
+              <div class="field" id="ratio-wrap" hidden>
+                <label for="ratio">画面比例</label>
+                <select id="ratio"></select>
+              </div>
+              <div class="field" id="resolution-wrap" hidden>
+                <label for="resolution">总像素（MP）</label>
+                <select id="resolution"></select>
+              </div>
+            </div>
+            <p id="count-hint" class="hint section-hint" hidden>候选会在 ComfyUI 队列中依次执行；数量越多，总等待越久。</p>
+
+            <div class="field" id="seed-wrap" hidden>
+              <label for="seed-mode">起始 Seed</label>
+              <div class="seed-control">
+                <select id="seed-mode">
+                  <option value="random">每次随机</option>
+                  <option value="fixed">固定数值</option>
+                </select>
+                <div id="seed-fixed-wrap" class="seed-fixed" hidden>
+                  <input id="seed-value" type="number" min="0" max="9007199254740991" step="1" inputmode="numeric" aria-label="固定起始 seed">
+                  <button id="randomize-seed" class="button button-quiet" type="button">随机</button>
+                </div>
+              </div>
+              <p class="hint">同一批次使用连续整数 seed。固定 seed 只在图片、mask、指令和参数都相同时便于复现；改变输入后结果仍会变化。</p>
+              <p id="seed-error" class="field-error" hidden></p>
+            </div>
+
+            <div id="form-error" class="alert alert-error" role="alert" hidden></div>
+            <button id="submit-btn" class="button button-primary submit-button" type="submit">开始生成</button>
+          </section>
+        </fieldset>
+      </form>
+    </section>
+  </main>
+
+  <section class="card task-card task-card-wide" aria-labelledby="task-heading">
+    <div class="card-heading">
+      <div>
+        <span class="step-label">02 / 候选</span>
+        <h2 id="task-heading">本批任务</h2>
+      </div>
+      <span id="status-badge" class="status-badge" data-state="idle">等待提交</span>
+    </div>
+    <p id="batch-summary" class="status-detail">提交后在这里查看排队、执行状态和全部候选。点击任意结果可在下方放大对比。</p>
+    <div id="sync-warning" class="alert alert-warning" hidden></div>
+    <div id="batch-jobs" class="job-grid">
+      <div class="empty-state">还没有选择批次。下方历史记录可恢复任意旧任务。</div>
+    </div>
+  </section>
+
+  <section id="compare-card" class="card compare-card" hidden>
+    <div class="card-heading">
+      <div>
+        <span class="step-label">03 / 选稿与对比</span>
+        <h2>前后对比与交付</h2>
+      </div>
+      <span id="selection-meta" class="hint"></span>
+    </div>
+
+    <div id="compare-stage" class="compare-stage">
+      <img id="compare-before" class="compare-before" alt="任务原图">
+      <div id="compare-after-wrap" class="compare-after-wrap">
+        <img id="compare-after" alt="选中的生成结果">
+      </div>
+      <div id="compare-divider" class="compare-divider"></div>
+      <input id="compare-slider" type="range" min="0" max="100" value="50" aria-label="前后对比分界">
+      <span class="compare-label compare-label-before">原图</span>
+      <span class="compare-label compare-label-after">结果</span>
+    </div>
+
+    <div class="action-row result-actions">
+      <a id="download-btn" class="button button-primary" download>下载这张图</a>
+      <button id="continue-edit-btn" class="button button-secondary" type="button"
+        title="切换到 2_edit_参考图改图，把当前结果作为新的参考原图">整图继续改（2_edit）</button>
+      <button id="continue-mask-btn" class="button button-secondary" type="button"
+        title="切换到 4_edit_局部修复，把当前结果作为新的待修复原图；需要重新确认 mask">只改某一块（4_edit）</button>
+      <button id="continue-composite-btn" class="button button-secondary" type="button"
+        title="切换到 5_edit_独立区域合成，把当前结果作为候选图；不会运行生成模型">贴回原图（5_edit）</button>
+      <button id="use-sam-mask-btn" class="button button-primary" type="button" hidden
+        title="把这张黑白选区带入 4_edit_局部修复；不会自动提交修复任务">采用此选区并修复（4_edit）</button>
+    </div>
+    <p id="result-action-help" class="hint result-action-help">这些按钮只切换 workflow 并带入图片，不会自动提交。局部修复需要确认 mask；独立合成不会运行生成模型。</p>
+
+    <div id="hd-regenerate-panel" class="hd-regenerate-panel" hidden>
+      <div class="hd-regenerate-controls">
+        <label for="hd-megapixels">生成高清版</label>
+        <select id="hd-megapixels" aria-label="高清重生成总像素"></select>
+        <button id="hd-regenerate-btn" class="button button-secondary" type="button">生成高清版</button>
+      </div>
+      <p class="hint">会用相同的原图、mask、指令和 seed 按所选像素重新生成，并作为新任务运行；不是把当前图片直接放大，构图和细节可能变化，不保证一模一样。</p>
+      <p id="hd-error" class="field-error" role="alert" hidden></p>
+    </div>
+
+    <details class="lineage-panel">
+      <summary>技术详情：原图、mask 与多轮派生记录</summary>
+      <div id="selected-assets" class="asset-chips"></div>
+      <ol id="lineage-list" class="lineage-list"></ol>
+    </details>
+  </section>
+
+  <section class="card history-card">
+    <div class="card-heading">
+      <div>
+        <span class="step-label">04 / 持久化历史</span>
+        <h2>最近批次</h2>
+      </div>
+      <button id="refresh-history" class="button button-quiet" type="button">刷新</button>
+    </div>
+    <div id="history-list" class="history-list"></div>
+  </section>
+
+  <footer class="footer">
+    <span>任务、参数与派生关系保存在 SQLite；图片本体保存在 ComfyUI input/output。仅限可信内网。</span>
+    <span id="app-version" class="footer-version">版本信息读取中</span>
+  </footer>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

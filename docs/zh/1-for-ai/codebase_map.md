@@ -6,7 +6,7 @@
 >
 > **维护规则：** 任何 AI Agent 修改了本文档中列出的文件，必须在同一个 commit/会话中更新本文档对应章节。
 >
-> 最后更新：2026-12-05（ComfyUI 弃用第三方镜像：`L2-workloads/comfyui/` 新增 ubuntu:24.04 裸基自建 Dockerfile + 三段式 entrypoint，compose 改 `build:`，镜像 tag = pin 的 ComfyUI SHA；setup.sh 11 处 `python3.13` → `python3`（venv 3.12）；文档全量迁移到 L1–L4 五层路径）
+> 最后更新：2026-12-25（ComfyUI 模块并入 comfyui-docker v0.4.1：构建分层、资产清单、下载工具箱、同源 BFF `/client-api/v1/` 与 AIGC 客户端 `/client/` 原样搬入 `L2-workloads/comfyui/`；ai-paas 保留 root + `/root/ComfyUI` + pre-start + `CLI_ARGS` 契约；账本落 `L4-state/comfyui_tracking/`）
 >
 > 上一次：2026-11-12（ComfyUI 核心 v0.42.1 → v0.45.2，新增 H3-Image 4K 生图支持：setup.sh Step 7 增补 3 文件（image DiT int8 19.5GiB + image VAE 1.1GiB + Qwen3.5 提示词增强 6.8GiB），清单 41 → 68 GiB；新增工作流 08（4-step）/09（8-step）/10（H3-Image t2i））
 >
@@ -37,14 +37,19 @@
 │       ├── requirements.txt
 │       └── app/
 ├── L2-workloads/                           ← GPU 工作负载插件
-│   ├── comfyui/                            ←   ComfyUI 自建镜像 + 部署脚本 + 工作流
-│   │   ├── Dockerfile                      ←     ubuntu:24.04 裸基自建，替代第三方镜像
-│   │   ├── docker-entrypoint.sh            ←     播种 → pre-start 钩子 → main.py 三段式
+│   ├── comfyui/                            ←   ComfyUI 自建镜像 + comfyui-docker v0.4.1 工具链
+│   │   ├── Dockerfile                      ←     ubuntu:24.04 裸基 + prepare 工具链 + 客户端
+│   │   ├── docker-entrypoint.sh            ←     播种 → BFF 同步 → workflow 自愈 → pre-start → main.py
 │   │   ├── .dockerignore
 │   │   ├── setup.sh                        ←     节点安装 + 120GB 模型下载（容器内跑）
 │   │   ├── extra_model_paths.yaml
 │   │   ├── user-scripts/pre-start.sh       ←     启动自愈钩子
-│   │   └── workflows/                      ←     git 跟踪的预置工作流
+│   │   ├── workflows/                      ←     git 跟踪的 10 个预置工作流
+│   │   ├── manifests/                      ←     v0.4.1 资产清单（模型 + 6 个画布工作流）
+│   │   ├── assets/workflows/               ←     v0.4.1 捆绑工作流（含 API 模板）
+│   │   ├── lib/ + scripts/                 ←     manifest 下载引擎与 prepare runner
+│   │   ├── backend/                        ←     同源 BFF（custom_nodes 运行时加载）
+│   │   └── client/                         ←     AIGC 创作台（构建时装入 /client/）
 │   └── idphoto/                            ←   HivisionIDPhotos 手动安装沙箱（挂 /opt/idphoto:ro）
 │       ├── Dockerfile                      ←     空壳镜像（仅 apt 系统库，无 pip 包）
 │       ├── requirements.txt                ←     我们修正过的依赖（**不是**上游那份）
@@ -154,10 +159,16 @@ YAML 配置使用 anchor `x-vllm-base: &vllm-base` 共享通用设置（image, v
 - 有 TTL 自动卸载（idle 5 min）
 
 **服务：`comfyui`（容器：`ai_comfyui`）**
-- 镜像：**本地自建** `comfyui-local:<COMFYUI_COMMIT 前 10 位起的完整 SHA tag>`，构建上下文 `L2-workloads/comfyui/`（`docker compose build comfyui`）；不再使用任何第三方应用镜像
-- 镜像结构：`ubuntu:24.04` 裸基 + Python 3.12 venv（`/opt/venv`）+ cu130 PyTorch wheel（CUDA runtime 随 wheel）+ SHA pin 的 ComfyUI 母本（`/opt/comfyui-bundle`）+ build-essential（Triton JIT）+ aria2/curl
-- 启动契约（`docker-entrypoint.sh`，复刻旧镜像三段式）：① workdir 为空时从母本 `cp --archive --update=none` 播种 → ② source `/root/user-scripts/pre-start.sh` → ③ `python3 main.py` 展开 `CLI_ARGS`
+- 镜像：**本地自建** `comfyui-local:<COMFYUI_COMMIT 完整 SHA>`，构建上下文 `L2-workloads/comfyui/`；首次 `./paas-controller.sh prepare` 会自动 `up --build`，需要显式重建时用既有 `./paas-controller.sh rebuild-comfyui`（构建 + 重置 workdir）或 `docker compose build comfyui`；不再使用任何第三方应用镜像
+- 镜像结构：`ubuntu:24.04` 裸基 + Python 3.12 venv（`/opt/venv`）+ cu130 PyTorch wheel（CUDA runtime 随 wheel）+ SHA pin 的 ComfyUI 母本（`/opt/comfyui-bundle`）+ build-essential（Triton JIT）+ aria2/curl/wget
+- 来源融合：构建分层、资产清单（`manifests/`）、下载工具箱（`lib/`、`scripts/prepare-runner.sh`）、同源浏览器 BFF（`backend/`）与 AIGC 客户端（`client/`）均来自独立项目 **comfyui-docker v0.4.1**；ai-paas 保留自己的运行时契约（root、`/root/ComfyUI`、pre-start hook、`CLI_ARGS`、容器名与 Router 互斥）
+- 启动契约（`docker-entrypoint.sh`，五段式）：① workdir 为空时从母本 `cp --archive --update=none` 播种 → ② 把 BFF 同步进 `custom_nodes/comfyui_docker_bff` → ③ 按清单自愈 **workflow 资产**（`PREPARE_ONLY_TYPES=workflow`，不在启动时下载数十 GB 模型）→ ④ source `/root/user-scripts/pre-start.sh` → ⑤ `python3 main.py` 展开 `CLI_ARGS`
+- 浏览器客户端：同源 `/client/`（AIGC 创作台），同源 API `/client-api/v1/`，SQLite 账本落在 `./L4-state/comfyui_tracking/ledger.sqlite3`；不另开进程或端口
 - 端口：`8188:8188`
+- restart: `"no"` — 必须手动启动（Router/profile 调度）
+- ⚠️ 绝不能在任何 `ai_vllm_*` 运行时启动
+- 核心版本：workdir 是完整 git clone（`L4-state/comfyui_workdir`），当前 **v0.45.2**（v0.45.0 起内置 `MiniMaxH3ImageConditioning`，H3-Image 4K 生图的最低版本要求）；
+  镜像 pin 的 `COMFYUI_COMMIT` 默认 `6e8488e`（同一版本），升级 = 改 `.env` 的 `COMFYUI_COMMIT` 重新 build + workdir 内 `git fetch --tags && git checkout <tag>`，回滚 = 旧 tag / 旧镜像 tag
 - restart: `"no"` — 必须手动启动（Router/profile 调度）
 - ⚠️ 绝不能在任何 `ai_vllm_*` 运行时启动
 - 核心版本：workdir 是完整 git clone（`L4-state/comfyui_workdir`），当前 **v0.45.2**（v0.45.0 起内置 `MiniMaxH3ImageConditioning`，H3-Image 4K 生图的最低版本要求）；
@@ -405,6 +416,7 @@ Model Name:    qwen
 | Gemma 4 26B A4B（BF16 原始） | `models/gemma-4-26B-A4B/` | ~50 GB | ⏸ 需 AWQ 量化 |
 | ComfyUI 模型 | `models/comfyui/` | ~31 GB | ⏸ ComfyUI 专用 |
 | MiniMax-H3 FL2VA + H3-Image（ComfyUI） | `models/comfyui/{diffusion_models,text_encoders,vae,loras}/` | ~68 GiB | ✅ 已下载（视频六文件 41GiB：DiT int8 + nvfp4 编码器 + 双 VAE + 4/8-step LoRA，工作流 08/09；图像三文件 27GiB：image DiT int8 + image VAE fp16 + Qwen3.5 增强器，nvfp4 编码器同 sha 复用，工作流 10） |
+| comfyui-docker v0.4.1 清单资产 | `models/comfyui/{text_encoders,checkpoints}/` | ~29 GiB | ⏸ `prepare` 下载（H3 int8 编码器 27 GiB + SAM3.1 掩码模型 1.7 GiB；驱动 `/client/` 的 H3 生图与局部修复工作流） |
 
 **模型存储路径：** 由 `.env` 中 `MODELS_PATH` 控制（默认 `./models`，当前指向 `/Development/docker/docker-volumes/ai_paas`）。
 
@@ -419,6 +431,7 @@ Model Name:    qwen
 | Stage 1 | 全部 vLLM 模型（`VLLM_MODEL_REGISTRY` / `VLLM_MODEL_ORDER`，当前 qwen + gemma） | ~34 GiB |
 | Stage 2 | idphoto：建 `{src,pip-cache}` + clone 上游 + 下 ONNX 权重，并可顺带 build 容器跑 `2-install.sh`（`prepare_idphoto()`） | ~320 MB |
 | Stage 3 | ComfyUI 预置模型（容器内 `setup.sh`，含 Step 7 的 MiniMax-H3 视频+图像 68 GiB） | ~120 GB |
+| Stage 3b | comfyui-docker v0.4.1 清单资产（容器内 `scripts/prepare-runner.sh cached`：H3 int8 编码器 + SAM3.1 + 6 个画布工作流） | ~29 GB |
 
 注册表在 `platform/scripts/data_models.sh`，每个条目为 `name → HF repo_id｜本地目录名｜大小`。
 新增模型需要四处改动：`VLLM_MODEL_REGISTRY` 一行、`VLLM_MODEL_ORDER` 一行、一个
