@@ -109,6 +109,65 @@ Note: all targets stop the affected services first — models and data are
 EOF
 }
 
+# Build the self-built ComfyUI image with location-aware pip mirror hints.
+# Explicit .env/environment settings always win. The geo lookup is advisory,
+# fail-open and skipped under CI: it exports mirror values for this command
+# only and never rewrites .env, which also contains unrelated secrets.
+build_comfyui_image() {
+    check_dir
+
+    local pip_index="${PIP_INDEX_URL:-}"
+    local pip_find_links="${PIP_FIND_LINKS:-}"
+    local country=""
+    local aliyun_index="https://mirrors.aliyun.com/pypi/simple/"
+    local aliyun_find_links="https://mirrors.aliyun.com/pytorch-wheels/cu130/"
+
+    if [[ -n "$pip_index" || -n "$pip_find_links" ]]; then
+        log_info "Using explicit PIP_INDEX_URL/PIP_FIND_LINKS from .env or environment."
+    elif [[ -n "${CI:-}" ]]; then
+        log_info "CI build: using official package sources without geo detection."
+    else
+        country="$(curl -fsS --max-time 4 https://ipinfo.io/country 2>/dev/null \
+            | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]' || true)"
+
+        if [[ "$country" == "CN" ]]; then
+            pip_index="$aliyun_index"
+            pip_find_links="$aliyun_find_links"
+            log_warn "Detected mainland China egress (CN); using Aliyun pip mirrors for this build only."
+            cat <<EOF
+
+The image build invoked by this command will use these mirrors. To make the
+choice permanent:
+
+  1. Open ${REPO_ROOT}/.env with an editor (for example: nano .env)
+  2. Add these lines, or replace the existing keys' values if present:
+
+PIP_INDEX_URL=${aliyun_index}
+PIP_FIND_LINKS=${aliyun_find_links}
+
+  3. Save the file and re-run this command when needed.
+
+Nothing was written to .env; it is git-ignored and may contain secrets.
+
+EOF
+        else
+            log_info "Using official PyPI/PyTorch sources (egress country: ${country:-unknown})."
+            log_info "No .env changes are required. If large downloads stall, see the mirror example in .env.example."
+        fi
+    fi
+
+    # Shell-exported values take precedence over .env during compose
+    # interpolation, so the temporary mirror choice stays limited to this run.
+    if [[ -n "$pip_index" ]]; then
+        export PIP_INDEX_URL="$pip_index"
+    fi
+    if [[ -n "$pip_find_links" ]]; then
+        export PIP_FIND_LINKS="$pip_find_links"
+    fi
+
+    docker compose -f "${DOCKER_COMPOSE_FILE}" build comfyui
+}
+
 # Show help
 show_help() {
     cat << EOF
@@ -166,6 +225,10 @@ Commands:
                      wipes comfyui_workdir, re-clones all custom nodes (incl. MuseTalk),
                      re-runs setup.sh. Preserves model weights and git-tracked workflows.
                      Use this after updating setup.sh or when nodes are broken.
+    build-comfyui-image
+                     Build the self-built ComfyUI image. When PIP_* is unset,
+                     detect CN egress and temporarily use Aliyun mirrors while
+                     printing exact .env settings for persistence.
     help             Show this help message
 
 Examples:
@@ -177,6 +240,7 @@ Examples:
     $0 prepare                 # Prepare everything: all vLLM models + ComfyUI presets
     $0 clean data              # Clean runtime data only
     $0 rebuild-comfyui         # Wipe workdir + re-clone nodes + re-run setup.sh
+    $0 build-comfyui-image     # Build L2-workloads/comfyui image
     $0 wiki-vault status                          # Show all vaults and progress
     $0 wiki-vault run                             # Interactive: select vault, window, bg mode
     $0 wiki-vault run --vault-path /path/to/vault # Direct: init + ingest (foreground)

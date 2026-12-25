@@ -28,10 +28,24 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PIP_ROOT_USER_ACTION=ignore \
     PYTHONUNBUFFERED=1
 
-# Layer 3: PyTorch CUDA 13.0 wheels from the official PyTorch index.
-# The wheels bundle the CUDA runtime, so no cuda-toolkit package is needed.
-RUN pip install --no-cache-dir torch torchvision \
-        --index-url https://download.pytorch.org/whl/cu130
+# Layer 3: PyTorch CUDA 13.0 wheels, pinned to the exact versions in the
+# former yanwk image so the image migration does not also upgrade torch.
+# PIP_INDEX_URL defaults to official PyPI. PIP_FIND_LINKS supports flat wheel
+# mirrors such as Aliyun's cu130 directory (which is not a PEP 503 index):
+# when set, that directory supplies torch/torchvision and PIP_INDEX_URL
+# supplies the CUDA/Python dependencies. Without it, the official PyTorch
+# cu130 index is primary and PyPI is consulted as an extra index.
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG PIP_FIND_LINKS=
+RUN set -e; \
+    if [ -n "${PIP_FIND_LINKS}" ]; then \
+        set -- --index-url "${PIP_INDEX_URL}" --find-links "${PIP_FIND_LINKS}"; \
+    else \
+        set -- --index-url https://download.pytorch.org/whl/cu130 \
+               --extra-index-url "${PIP_INDEX_URL}"; \
+    fi; \
+    pip install --no-cache-dir --timeout 60 --retries 3 \
+        torch==2.11.0+cu130 torchvision==0.26.0+cu130 "$@"
 
 # Layer 4: fetch the ComfyUI source as the seeding bundle. The full SHA is
 # pinned to match the current production workdir (v0.45.2); override via
@@ -47,11 +61,12 @@ RUN git checkout "${COMFYUI_COMMIT}" && rm -rf .git
 
 # Layer 6: application dependencies. Torch is already satisfied, pip skips
 # it. ComfyUI-Manager has shipped as a pip package since v0.42 and is
-# enabled with the --enable-manager startup flag. PIP_INDEX_URL is empty by
-# default; set a build arg on restricted networks to use a nearby mirror.
-ARG PIP_INDEX_URL=
-RUN pip install --no-cache-dir -r requirements.txt && \
-    pip install --no-cache-dir -r manager_requirements.txt
+# enabled with the --enable-manager startup flag. PIP_INDEX_URL was declared
+# at layer 3 and is reused here as the package index.
+RUN pip install --no-cache-dir --timeout 60 --retries 3 \
+        --index-url "${PIP_INDEX_URL}" -r requirements.txt && \
+    pip install --no-cache-dir --timeout 60 --retries 3 \
+        --index-url "${PIP_INDEX_URL}" -r manager_requirements.txt
 
 # Layer 7: C/C++ toolchain. Triton (bundled with PyTorch) JIT-compiles GPU
 # kernels on first run, e.g. inside the quantized Qwen text encoders used

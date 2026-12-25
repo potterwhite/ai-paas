@@ -26,7 +26,7 @@ _paas_controller_completion() {
     local cur prev words cword
     _init_completion || return
 
-    local commands="status start start-all stop stop-all restart restart-all logs prepare clean check-deps fix-permissions reset-router rebuild-comfyui disk-usage wiki-vault help"
+    local commands="status start start-all stop stop-all restart restart-all logs prepare clean check-deps fix-permissions reset-router rebuild-comfyui build-comfyui-image disk-usage wiki-vault help"
     local log_containers="ai_vllm ai_litellm ai_whisper ai_webapp ai_comfyui ai_router ai_router_redis all"
     local prepare_subcommands="comfyui vllm"
     local clean_subcommands="data model all help"
