@@ -34,6 +34,7 @@ source "${SCRIPT_DIR}/platform/scripts/service.sh"
 source "${SCRIPT_DIR}/platform/scripts/monitoring.sh"
 source "${SCRIPT_DIR}/platform/scripts/data_models.sh"
 source "${SCRIPT_DIR}/platform/scripts/maintenance.sh"
+source "${SCRIPT_DIR}/platform/scripts/registry.sh"
 source "${SCRIPT_DIR}/platform/scripts/wiki_vault.sh"
 
 # Main command dispatcher
@@ -83,6 +84,10 @@ main() {
             ;;
         rebuild-comfyui)
             rebuild_comfyui
+            ;;
+        image)
+            shift
+            image_command "$@"
             ;;
         fix-permissions)
             fix_permissions

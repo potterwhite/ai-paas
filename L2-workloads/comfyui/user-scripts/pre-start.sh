@@ -23,7 +23,8 @@
 
 # ==============================================================================
 # ComfyUI pre-start hook — auto-install nodes + download models
-# Called by yanwk/comfyui-boot entrypoint BEFORE ComfyUI starts.
+# Called by the self-built image entrypoint (L2-workloads/comfyui/docker-entrypoint.sh)
+# BEFORE ComfyUI starts.
 #
 # This file is mounted read-only into /root/user-scripts/pre-start.sh via
 # docker-compose.yml. On first boot (or after a git clone + docker compose up),
@@ -59,9 +60,9 @@ if [ -f /root/ComfyUI/manager_requirements.txt ]; then
     pip install --root-user-action=ignore -r /root/ComfyUI/manager_requirements.txt
 fi
 
-echo "[pre-start] Running ComfyUI auto-setup (nodes + models)..."
-bash "$SETUP_SCRIPT"
-echo "[pre-start] Setup complete — handing off to ComfyUI."
+echo "[pre-start] Checking ComfyUI custom-node Python dependencies (no model downloads)..."
+bash "$SETUP_SCRIPT" --deps-only
+echo "[pre-start] Dependency setup complete — handing off to ComfyUI."
 echo "[pre-start] Syncing built-in workflows to Browse UI..."
 WF_SRC="/root/ComfyUI/workflows"
 WF_DST="/root/ComfyUI/user/default/workflows"

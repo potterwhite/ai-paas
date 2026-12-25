@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 2,
+  "id": "h3-t2i",
+  "name": "1_t2i_文生图",
+  "description": "不需要原图，用同一段提示词和连续 seed 一次生成 4–8 个全新候选；适合从文字探索画面。",
+  "mode": "t2i",
+  "promptMaxLength": 20000,
+  "requiredFields": ["prompt"],
+  "candidates": {"min": 4, "max": 8, "default": 4},
+  "ratioOptions": ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"],
+  "resolutionMode": "dimensions",
+  "resolutionMegapixelOptions": [1, 2, 4, 8, 16],
+  "defaults": {"prompt": "", "ratio": "1:1", "megapixels": 4, "seedMode": "random"},
+  "bindings": {
+    "prompt": {
+      "node": "43",
+      "classType": "PrimitiveStringMultiline",
+      "input": "value",
+      "type": "string",
+      "label": "提示词",
+      "default": "",
+      "multiline": true,
+      "hint": "写清主体、场景、风格、光线和构图；H3 的负向条件固定为零，因此不需要填写负向提示词。"
+    },
+    "seed": {
+      "node": "38",
+      "classType": "KSampler",
+      "input": "seed",
+      "type": "integer",
+      "label": "起始 seed"
+    }
+  },
+  "inputs": {},
+  "outputNodes": ["9"]
+}

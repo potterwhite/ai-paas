@@ -56,10 +56,10 @@ model-00005-of-00005.safetensors  3.48G  ✅
 
 ## 3. 为什么 git-lfs 在这台机器上结构性地不行
 
-ComfyUI 那一侧早就不用 git 下模型了，用的是 `libs/` 里的 aria2c 封装。
+ComfyUI 那一侧早就不用 git 下模型了，用的是 `platform/libs/` 里的 aria2c 封装。
 把两者摆在一起对比，差距不是"快一点慢一点"：
 
-| | `git lfs pull` | aria2c（`libs/http.sh`） |
+| | `git lfs pull` | aria2c（`platform/libs/http.sh`） |
 |---|---|---|
 | 连接数 | 单流 | 每文件 16 连接，一条卡住不等于传输死了 |
 | 卡死判定 | 干等 TCP timeout（分钟级） | `--lowest-speed-limit=32K --timeout=30`，秒级掐断 |
@@ -77,7 +77,7 @@ ComfyUI 那一侧早就不用 git 下模型了，用的是 `libs/` 里的 aria2c
 ## 4. 第一个反直觉判断：sha256 从哪来
 
 aria2c 方案的前提是**每个文件都要有预期的 sha256**——`libfetch_model` 拒绝在没有校验和的情况下运行
-（理由见 `libs/fetch.sh` 的注释：一个传到 60% 就被接受的 safetensors，
+（理由见 `platform/libs/fetch.sh` 的注释：一个传到 60% 就被接受的 safetensors，
 会在几个月后变成一个无法诊断的加载错误）。
 
 ComfyUI 那边的 sha256 是手抄进脚本的。我原本以为 vLLM 这边也得手抄，
@@ -221,7 +221,7 @@ _download_newmodel() {
 **④ 分片清单**（给 `info` 显示用）—— `_vllm_expected_shards` 和 `_vllm_present_shards`
 里补上文件名和字节数。
 
-> **别忘了：** 改完在**同一个 commit** 里更新 `对应层 README`（guide.md 的硬规则）。
+> **别忘了：** 改完在**同一个 commit** 里更新 `codebase_map.md`（guide.md 的硬规则）。
 
 ---
 

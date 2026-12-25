@@ -40,6 +40,10 @@ if [[ -f "${REPO_ROOT}/.env" ]]; then
 fi
 MODELS_DIR="${MODELS_PATH:-${REPO_ROOT}/models}"
 
+# Version and Harbor helpers read the root .env as the single source of truth.
+# shellcheck source=image_version.sh
+source "${PLATFORM_DIR}/scripts/image_version.sh"
+
 # ── Models symlink ───────────────────────────────────────────────────────────
 # When MODELS_PATH points outside the repo, `prepare` drops a fixed-name symlink
 # at the repo root so models can be browsed without recalling the .env value.
@@ -56,17 +60,30 @@ else
     exit 1
 fi
 
-# Helper functions for output
+# Helper functions for output. During `prepare`, AI_PAAS_LOG_STEP holds the
+# active leaf operation so messages from shared helpers stay under its number.
 log_info() {
-    echo -e "\033[0;32m[INFO]\033[0m $1"
+    if [[ -n "${AI_PAAS_LOG_STEP:-}" ]]; then
+        echo -e "  [${AI_PAAS_LOG_STEP}] \033[0;32m[INFO]\033[0m $1"
+    else
+        echo -e "\033[0;32m[INFO]\033[0m $1"
+    fi
 }
 
 log_warn() {
-    echo -e "\033[1;33m[WARN]\033[0m $1"
+    if [[ -n "${AI_PAAS_LOG_STEP:-}" ]]; then
+        echo -e "  [${AI_PAAS_LOG_STEP}] \033[1;33m[WARN]\033[0m $1"
+    else
+        echo -e "\033[1;33m[WARN]\033[0m $1"
+    fi
 }
 
 log_error() {
-    echo -e "\033[0;31m[ERROR]\033[0m $1"
+    if [[ -n "${AI_PAAS_LOG_STEP:-}" ]]; then
+        echo -e "  [${AI_PAAS_LOG_STEP}] \033[0;31m[ERROR]\033[0m $1"
+    else
+        echo -e "\033[0;31m[ERROR]\033[0m $1"
+    fi
 }
 
 # Confirmation prompt

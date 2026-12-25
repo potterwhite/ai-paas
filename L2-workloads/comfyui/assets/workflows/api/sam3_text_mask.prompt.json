@@ -1,0 +1,63 @@
+{
+  "45": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": ""
+    }
+  },
+  "81": {
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": {
+      "ckpt_name": "sam3.1_multiplex_fp16.safetensors"
+    }
+  },
+  "82": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "81",
+        1
+      ],
+      "text": "wheel"
+    }
+  },
+  "80": {
+    "class_type": "SAM3_Detect",
+    "inputs": {
+      "model": [
+        "81",
+        0
+      ],
+      "image": [
+        "45",
+        0
+      ],
+      "conditioning": [
+        "82",
+        0
+      ],
+      "threshold": 0.5,
+      "refine_iterations": 2,
+      "individual_masks": false
+    }
+  },
+  "87": {
+    "class_type": "MaskToImage",
+    "inputs": {
+      "mask": [
+        "80",
+        0
+      ]
+    }
+  },
+  "88": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "87",
+        0
+      ],
+      "filename_prefix": "sam3_mask"
+    }
+  }
+}

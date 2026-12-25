@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 2,
+  "workflows": [
+    {
+      "id": "h3-t2i",
+      "definition": "./h3-t2i.definition.json",
+      "template": "../../assets/workflows/api/minimax_h3_text_to_image.prompt.json",
+      "uiWorkflow": "../../assets/workflows/1_t2i_文生图.json"
+    },
+    {
+      "id": "h3-image-edit",
+      "definition": "./h3-image-edit.definition.json",
+      "template": "./h3-image-edit.prompt.json",
+      "uiWorkflow": "./2_edit_参考图改图.ui.json"
+    },
+    {
+      "id": "sam3-text-mask",
+      "definition": "./sam3-text-mask.definition.json",
+      "template": "../../assets/workflows/api/sam3_text_mask.prompt.json",
+      "uiWorkflow": "../../assets/workflows/3_edit_文字选区.json"
+    },
+    {
+      "id": "h3-mask-repair",
+      "definition": "./h3-mask-repair.definition.json",
+      "template": "../../assets/workflows/api/minimax_h3_inpaint_composite.prompt.json",
+      "uiWorkflow": "../../assets/workflows/4_edit_局部修复.json"
+    },
+    {
+      "id": "image-composite",
+      "definition": "./image-composite.definition.json",
+      "template": "../../assets/workflows/api/image_composite_masked.prompt.json",
+      "uiWorkflow": "../../assets/workflows/5_edit_独立区域合成.json"
+    }
+  ]
+}

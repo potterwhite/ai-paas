@@ -26,10 +26,11 @@ _paas_controller_completion() {
     local cur prev words cword
     _init_completion || return
 
-    local commands="status start start-all stop stop-all restart restart-all logs prepare clean check-deps fix-permissions reset-router rebuild-comfyui disk-usage wiki-vault help"
+    local commands="status start start-all stop stop-all restart restart-all logs prepare clean check-deps fix-permissions reset-router rebuild-comfyui image disk-usage wiki-vault help"
     local log_containers="ai_vllm ai_litellm ai_whisper ai_webapp ai_comfyui ai_router ai_router_redis all"
     local prepare_subcommands="comfyui vllm"
     local clean_subcommands="data model all help"
+    local image_actions="build pull push"
     local wiki_vault_subcommands="run status reset"
 
     # If first word, suggest commands
@@ -45,6 +46,15 @@ _paas_controller_completion() {
             ;;
         prepare)
             COMPREPLY=( $(compgen -W "$prepare_subcommands" -- "$cur") )
+            ;;
+        image)
+            if [[ $cword -eq 2 ]]; then
+                COMPREPLY=( $(compgen -W "$image_actions" -- "$cur") )
+            elif [[ $cword -eq 3 ]]; then
+                COMPREPLY=( $(compgen -W "comfyui" -- "$cur") )
+            else
+                COMPREPLY=()
+            fi
             ;;
         clean)
             # Third level: only `clean model` takes a further argument

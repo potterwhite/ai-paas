@@ -42,6 +42,10 @@ show_containers() {
 # that: compose creates them, the Router decides which one runs. Cheap no-op
 # when they already exist.
 create_gpu_containers() {
+    # Export the ComfyUI version from root .env before Compose interpolates the
+    # comfyui service. Without this, direct Compose paths could build or create
+    # a container under a value different from the declared image version.
+    configure_comfyui_image_tag || return 1
     cd "${REPO_ROOT}"
     # shellcheck disable=SC2046  # word splitting is how the flags are passed
     docker compose -f "${DOCKER_COMPOSE_FILE}" \

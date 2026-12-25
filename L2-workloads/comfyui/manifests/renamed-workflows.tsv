@@ -1,0 +1,17 @@
+# Renamed bundled canvas workflows. prepare_assets retires each old file only
+# after the complete current manifest has installed and verified the new one.
+# Columns: target_dir	old_filename	new_filename
+user/default/workflows	minimax_h3_text_to_image.json	1_t2i_文生图.json
+user/default/workflows	minimax_h3_image_edit.json	2_edit_参考图改图.json
+user/default/workflows	sam3_text_mask.json	3_edit_文字选区.json
+user/default/workflows	1_sam3_文字选区.json	3_edit_文字选区.json
+user/default/workflows	4_sam3_文字选区.json	3_edit_文字选区.json
+user/default/workflows	minimax_h3_inpaint_composite.json	4_edit_局部修复.json
+user/default/workflows	1_inpaint_局部修复.json	4_edit_局部修复.json
+user/default/workflows	3_inpaint_局部修复.json	4_edit_局部修复.json
+user/default/workflows	image_composite_masked.json	5_edit_独立区域合成.json
+user/default/workflows	1_composite_独立区域合成.json	5_edit_独立区域合成.json
+user/default/workflows	5_composite_独立区域合成.json	5_edit_独立区域合成.json
+user/default/workflows	minimax_h3_sam3_inpaint.json	6_edit_文字选区并修复.json
+user/default/workflows	1_sam3_文字选区并修复.json	6_edit_文字选区并修复.json
+user/default/workflows	6_sam3_文字选区并修复.json	6_edit_文字选区并修复.json

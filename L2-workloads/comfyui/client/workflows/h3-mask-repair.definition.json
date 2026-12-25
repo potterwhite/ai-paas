@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 2,
+  "id": "h3-mask-repair",
+  "name": "4_edit_局部修复",
+  "description": "先涂抹、框选或提供 mask，只重绘白色选中区域并贴回原图；适合修改眼睛、尾巴、车轮等局部，一次生成 2–4 个候选。",
+  "mode": "mask",
+  "promptMaxLength": 20000,
+  "requiredFields": ["prompt"],
+  "candidates": {"min": 2, "max": 4, "default": 4},
+  "resolutionMode": "dynamic-megapixels",
+  "defaults": {"prompt": "Repair only the masked region so it matches the surrounding original image. Keep everything outside that region unchanged.", "seedMode": "random"},
+  "bindings": {
+    "prompt": {
+      "node": "43",
+      "classType": "PrimitiveStringMultiline",
+      "input": "value",
+      "type": "string",
+      "label": "局部修复指令",
+      "default": "Repair only the masked region so it matches the surrounding original image. Keep everything outside that region unchanged.",
+      "multiline": true,
+      "hint": "只描述当前白色选中区域要变成什么，以及如何与周围融合。修改对象必须与当前 mask 一致；例如 mask 是头部时，不要再写尾巴。"
+    },
+    "promptExpansion": {
+      "node": "61",
+      "classType": "PrimitiveBoolean",
+      "input": "value",
+      "type": "boolean",
+      "label": "启用指令扩写（PE）",
+      "default": true,
+      "hint": "短指令、希望模型补全纹理和光影时可开；指令已具体、要求严格照做、做 seed 对照或想减少耗时和显存时可关。PE 只改写修复指令，不会改变当前 mask。"
+    },
+    "megapixels": {
+      "node": "56",
+      "classType": "ResizeImageMaskNode",
+      "input": "resize_type.megapixels",
+      "type": "number",
+      "label": "处理总像素（MP）",
+      "options": [4, 8, 16],
+      "default": 4,
+      "hint": "越高通常越慢、越占显存。可先用 4 MP 探索效果，满意后再用 8/16 MP 重新生成；它不是单纯放大下载结果。"
+    },
+    "seed": {
+      "node": "38",
+      "classType": "KSampler",
+      "input": "seed",
+      "type": "integer",
+      "label": "起始 seed"
+    },
+    "maskModeExternal": {
+      "node": "78",
+      "classType": "PrimitiveBoolean",
+      "input": "value",
+      "type": "boolean",
+      "default": true,
+      "ui": "hidden"
+    },
+    "colorStrength": {
+      "node": "85",
+      "classType": "ColorTransfer",
+      "input": "strength",
+      "type": "number",
+      "label": "色彩匹配强度",
+      "options": [0, 0.25, 0.5, 0.75, 1],
+      "default": 0.5,
+      "hint": "把候选颜色的统计特征向原图靠拢；不能修复透视、边缘错位或光照方向。设为 0 可关闭。"
+    }
+  },
+  "inputs": {
+    "source": {
+      "node": "45",
+      "classType": "LoadImage",
+      "input": "image",
+      "role": "source",
+      "label": "待修复原图",
+      "required": true,
+      "maxBytes": 31457280,
+      "hint": "切换原图会清空当前 mask，避免把旧选区错误地套到新图上。"
+    },
+    "mask": {
+      "node": "71",
+      "classType": "LoadImageMask",
+      "input": "image",
+      "role": "mask",
+      "label": "修复区域 mask（白色选中）",
+      "required": true,
+      "maxBytes": 31457280
+    }
+  },
+  "outputNodes": ["9"]
+}

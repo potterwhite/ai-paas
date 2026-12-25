@@ -1,7 +1,7 @@
 # Phase 5 — SynapseERP 与 ai-paas 集成（Agent-First ERP）
 
 > **Status:** Design notes only, implementation TBD
-
+> **English version →** [English →](../../../en/2-progress/phases/phase5/plan.md)
 
 ---
 
@@ -62,7 +62,7 @@ ai-paas 和 SynapseERP 不是两个独立系统，而是**基础设施 vs 业务
 ## Agent-First ERP 核心设计原则
 
 1. **API 先于 UI** — 每个功能都有对应 REST 端点，没有前端页面也能完整使用
-2. **结构化文档** — AI 不需要扫描代码就知道"有什么数据、怎么查、怎么改"（参照 ai-paas 的 层 README（分层结构））
+2. **结构化文档** — AI 不需要扫描代码就知道"有什么数据、怎么查、怎么改"（参照 ai-paas 的 `codebase_map.md`）
 3. **事件驱动** — 不是人定期看报表，是系统主动推送事件给 Agent
 4. **规则引擎 + 审批** — 人定义规则，Agent 执行，人审批异常
 5. **语义层** — 数据模型有业务语义标签，AI 能理解

@@ -153,7 +153,8 @@ services:
   # 5. ComfyUI — Visual generation (video / digital human)
   #    Phase 3 Step 3.2 — image tested 2026-03-31
   #    Phase 3 Step 3.3 — CogVideoX-5B workflow; CLI_ARGS fixed 2026-04-01
-  #    Image: yanwk/comfyui-boot:cu130-slim-v2 (CUDA 13.0 native, slim)
+  #    Image: self-built from L2-workloads/comfyui (ubuntu:24.04 base, CUDA 13.0
+  #    via PyTorch wheels); image tag is the pinned ComfyUI commit SHA
   #    Port: 8188 (ComfyUI default)
   #    ⚠️ NEVER start while ai_vllm is running — VRAM exclusive
   #    restart: no — must be started manually (Phase 2 /gpu panel or CLI)
@@ -166,7 +167,26 @@ services:
   # First creation: `docker compose --profile comfyui up -d comfyui`
   # Profile: comfyui | Port: 8188 | No auto-restart
   comfyui:
-    image: yanwk/comfyui-boot:cu130-slim-v2
+    # Self-built image: plain ubuntu base, SHA-pinned ComfyUI baked in as a
+    # seeding bundle. Build layers, the prepare toolkit and the browser client
+    # follow the standalone comfyui-docker v0.4.1 project; the runtime contract
+    # (root, /root/ComfyUI, pre-start hook, CLI_ARGS) is ai-paas-owned.
+    # Version inputs are required from root .env: COMFYUI_COMMIT is the upstream
+    # source SHA and COMFYUI_IMAGE_TAG is the ai-paas image/application version.
+    # No manifest/Git/direct-compose fallback is used.
+    # Optional build args: APT_MIRROR, PIP_INDEX_URL, PIP_EXTRA_INDEX_URL,
+    # PIP_FIND_LINKS, HTTP(S)_PROXY, all read from the root ai-paas .env.
+    # Build/push/pull through ./paas-controller.sh (prepare, rebuild-comfyui,
+    # or image build|pull|push comfyui).
+    build:
+      context: ./L2-workloads/comfyui
+      args:
+        COMFYUI_COMMIT: ${COMFYUI_COMMIT:?set COMFYUI_COMMIT in .env}
+        APT_MIRROR: ${APT_MIRROR:-}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+        PIP_EXTRA_INDEX_URL: ${PIP_EXTRA_INDEX_URL:-}
+        PIP_FIND_LINKS: ${PIP_FIND_LINKS:-}
+    image: comfyui-local:${COMFYUI_IMAGE_TAG:?set COMFYUI_IMAGE_TAG in .env}
     container_name: ai_comfyui
     profiles: ["comfyui"]   # Keep out of COMPOSE_PROFILES — Router schedules this
     restart: "no"
@@ -176,6 +196,7 @@ services:
       - ${MODELS_PATH:-./models}/comfyui:/root/ComfyUI/models        # ComfyUI models — set MODELS_PATH in .env
       - ${COMFYUI_MODELS_HDD:-/dev/null}:/mnt/hdd_models                     # Optional: secondary HDD mount
       - ./L4-state/comfyui_workdir:/root/ComfyUI                          # ComfyUI state + installed custom nodes
+      - ./L4-state/comfyui_tracking:/data/tracking                            # BFF SQLite ledger (survives workdir reset)
       - ./L2-workloads/comfyui/extra_model_paths.yaml:/root/ComfyUI/extra_model_paths.yaml
       - ./L2-workloads/comfyui/workflows:/root/ComfyUI/workflows              # Pre-bundled workflows (git-tracked)
       - ./L2-workloads/comfyui/setup.sh:/root/ComfyUI/setup.sh:ro        # Auto-setup script (git-tracked)
@@ -189,6 +210,14 @@ services:
       - COMFYUI_MODELS_HDD=/mnt/hdd_models                                    # HDD mount path inside container
       - HF_TOKEN=${HF_TOKEN:-}                                                 # Optional: HuggingFace token for gated models
       - TZ=Asia/Hong_Kong                                                      # Container timezone (Hong Kong)
+      # Browser BFF (same-origin /client-api/v1) and its durable ledger.
+      - COMFY_APP_VERSION=${COMFYUI_IMAGE_TAG:?set COMFYUI_IMAGE_TAG in .env}
+      - COMFY_LEDGER_DB=/data/tracking/ledger.sqlite3
+      - COMFY_PREPARE_HOME=/opt/prepare
+      - HF_ENDPOINT=${HF_ENDPOINT:-}
+      - HTTP_PROXY=${HTTP_PROXY:-}
+      - HTTPS_PROXY=${HTTPS_PROXY:-}
+      - NO_PROXY=${NO_PROXY:-localhost,127.0.0.1}
     deploy:
       resources:
         reservations:
