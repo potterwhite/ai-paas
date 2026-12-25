@@ -17,13 +17,13 @@
 
 ### 进行中工作
 
-- [ ] **ComfyUI 自建镜像替换 yanwk**（分支 `feat/comfyui-self-built-image`）：已并入 comfyui-docker v0.4.1 的资产清单/下载工具链/同源 BFF/客户端；backend 34 项、client 36 项测试通过。镜像构建已完成前 6 层（torch + requirements + manager），**第 7-11 层未完成，尚未 recreate / smoke / 工作流回归**。构建入口复用既有 `prepare`（首次自动 `up --build`）与 `rebuild-comfyui`（先 build 再重置 workdir），没有新增 paas 命令。完整计划见 PKB `progress-DEPLOY-comfyui自建镜像替换yanwk.md`
+- [ ] **ComfyUI 自建镜像替换 yanwk**（分支 `feat/comfyui-self-built-image`）：已并入 comfyui-docker v0.4.1 的资产清单/下载工具链/同源 BFF/客户端；backend 34 项、client 36 项测试通过。镜像已成功构建（`8a56b3fb4661`）并改用 `COMFYUI_IMAGE_TAG=2.6.0-dirty.<ai-paas-sha>`，`COMFYUI_COMMIT` 仅作源码 SHA。容器已通过 8188、`/client/`、BFF health、GPU 可见性和 webapp 按钮 smoke；`prepare` 已改为分级输出，pre-start 仅跑 `--deps-only`。**仍待完整 prepare 模型阶段、浏览器操作、持久化、Router 互斥和工作流回归**。构建入口复用既有 `prepare` 与 `rebuild-comfyui`，没有新增 paas 命令。完整计划见 PKB `progress-DEPLOY-comfyui自建镜像替换yanwk.md`
 
 ---
 
 ### 待解决问题
 
-- [ ] **MuseTalk mmcv._ext 卡点**（用户自行处理）：ComfyUI-MuseTalk 节点 import 时需要 mmcv C++ CUDA extension，mmcv-lite 不含，容器内无 nvcc 无法编译。所有 Python 层 patch 已完成并固化到 setup.sh。详见 PKB: `plan-DEPLOY-musetalk-installation.md`
+- [ ] **MuseTalk 运行时依赖**（`mmcv._ext` 卡点原由用户自行处理）：除 mmcv CUDA extension 外，2026-12-25 另确认 `chumpy` 使用 Python 3.12 已删除的 `inspect.getargspec`，且 `cv2` 缺 `libxcb.so.1`；三者都会影响 MuseTalk 节点 import。`xtcocotools` 的 Cython 3 / NumPy 2 构建问题已修复并验证可导入。详见 PKB: `plan-DEPLOY-musetalk-installation.md`
 
 - [ ] **目录选择器懒加载**：`http://192.168.0.19:8888/download` 目录选择器一次性全扫 300 条 cap 导致 tv 等目录被截断消失。需改为先显示 lv1 顶层目录，点击展开再加载子目录。
 

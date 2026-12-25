@@ -183,7 +183,7 @@ services:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
         PIP_EXTRA_INDEX_URL: ${PIP_EXTRA_INDEX_URL:-}
         PIP_FIND_LINKS: ${PIP_FIND_LINKS:-}
-    image: comfyui-local:${COMFYUI_COMMIT:-6e8488ef986067631e9c86e2a14360644b105663}
+    image: comfyui-local:${COMFYUI_IMAGE_TAG:-2.6.0-dirty.manual}
     container_name: ai_comfyui
     profiles: ["comfyui"]   # Keep out of COMPOSE_PROFILES — Router schedules this
     restart: "no"
@@ -208,7 +208,7 @@ services:
       - HF_TOKEN=${HF_TOKEN:-}                                                 # Optional: HuggingFace token for gated models
       - TZ=Asia/Hong_Kong                                                      # Container timezone (Hong Kong)
       # Browser BFF (same-origin /client-api/v1) and its durable ledger.
-      - COMFY_APP_VERSION=${COMFYUI_COMMIT:-6e8488ef986067631e9c86e2a14360644b105663}
+      - COMFY_APP_VERSION=${COMFYUI_IMAGE_TAG:-2.6.0-dirty.manual}
       - COMFY_LEDGER_DB=/data/tracking/ledger.sqlite3
       - COMFY_PREPARE_HOME=/opt/prepare
       - HF_ENDPOINT=${HF_ENDPOINT:-}

@@ -27,6 +27,40 @@
 PLATFORM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "${PLATFORM_DIR}/.." && pwd)"
 source "${PLATFORM_DIR}/scripts/core.sh"
+# shellcheck source=image_version.sh
+source "${PLATFORM_DIR}/scripts/image_version.sh"
+
+# Resolve the ai-paas image/application version without conflating it with the
+# upstream ComfyUI source SHA. An explicit COMFYUI_IMAGE_TAG from .env or the
+# caller's environment always wins.
+configure_comfyui_image_tag() {
+    if [[ -z "${COMFYUI_IMAGE_TAG:-}" ]]; then
+        COMFYUI_IMAGE_TAG="$(resolve_comfyui_image_tag "${REPO_ROOT}")" || return 1
+    fi
+    if [[ ! "${COMFYUI_IMAGE_TAG}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+        log_error "Invalid COMFYUI_IMAGE_TAG: ${COMFYUI_IMAGE_TAG}"
+        return 1
+    fi
+    export COMFYUI_IMAGE_TAG
+    log_info "ComfyUI image version: ${COMFYUI_IMAGE_TAG}"
+}
+
+# Print the parent stage and set the prefix used by every subsequent log_*
+# call until another step is selected. Raw command output remains indented by
+# its own script, but is visually contained under the latest numbered heading.
+prepare_stage() {
+    local number="$1" total="$2" title="$3"
+    AI_PAAS_LOG_STEP=""
+    echo ""
+    log_info "════════ [${number}/${total}] ${title} ════════"
+}
+
+prepare_step() {
+    local number="$1" title="$2"
+    AI_PAAS_LOG_STEP="${number}"
+    echo ""
+    log_info "${title}"
+}
 
 # ── shared download libraries ────────────────────────────────────────────────
 # The same three libs L2-workloads/comfyui/setup.sh uses, for the same reason: this
@@ -219,13 +253,43 @@ clean_models() {
     done
 }
 
+# Wait until the entrypoint's dependency-only setup has finished and ComfyUI
+# accepts HTTP. Starting the full model setup before this point would run two
+# pip/setup processes concurrently inside the same container.
+wait_for_comfyui_ready() {
+    local timeout="${COMFY_READY_TIMEOUT:-1800}"
+    local waited=0 state
+
+    log_info "Waiting for ComfyUI dependency self-check and HTTP readiness (timeout ${timeout}s)..."
+    while (( waited < timeout )); do
+        state="$(docker inspect -f '{{.State.Running}}' ai_comfyui 2>/dev/null || echo false)"
+        if [[ "${state}" != "true" ]]; then
+            log_error "ai_comfyui stopped before becoming ready. Recent logs:"
+            docker logs --tail 40 ai_comfyui 2>&1 || true
+            return 1
+        fi
+        if docker exec ai_comfyui curl -fsS --max-time 2 \
+            http://127.0.0.1:8188/system_stats >/dev/null 2>&1; then
+            log_info "ComfyUI HTTP is ready (${waited}s)."
+            return 0
+        fi
+        sleep 5
+        waited=$((waited + 5))
+        if (( waited > 0 && waited % 60 == 0 )); then
+            log_info "  still waiting for dependency setup/startup (${waited}s)"
+        fi
+    done
+
+    log_error "ComfyUI did not become HTTP-ready within ${timeout}s."
+    log_info "Inspect with: docker logs --tail 100 ai_comfyui"
+    return 1
+}
+
 # Download ComfyUI preset models by executing container's setup.sh
 prepare_comfyui() {
     check_dir
 
-    # Also reached via `prepare` and `rebuild-comfyui`; keep the models link
-    # guaranteed here rather than assuming the caller did it.
-    ensure_models_link || return 1
+    COMFY_PREPARE_RESULT="failed"
 
     local host_setup_sh="${REPO_ROOT}/L2-workloads/comfyui/setup.sh"
     local container_setup_sh="/root/ComfyUI/setup.sh"
@@ -234,47 +298,51 @@ prepare_comfyui() {
     local host_libs_dir="${PLATFORM_DIR}/libs"
     local container_libs_dir="/root/ComfyUI/libs"
 
-    # ── Step 1: Guard — vLLM GPU conflict ────────────────────────────────────
+    # ── 4.1: Models link (direct calls) + version + GPU guard ────────────────
+    prepare_step "4.1" "Verify model link, resolve image version and check GPU exclusivity"
+    if [[ "${PREPARE_MODELS_LINK_VERIFIED:-0}" != "1" ]]; then
+        ensure_models_link || return 1
+    fi
+    configure_comfyui_image_tag || return 1
     if docker ps --format "{{.Names}}" | grep -q "^ai_vllm$"; then
         echo ""
         log_warn "vLLM (ai_vllm) is currently running and holds the GPU."
         log_warn "ComfyUI needs exclusive GPU access for model downloads."
-        echo ""
-        log_info "Recommended: stop vLLM first, then re-run this command."
-        log_info "  Command: ./paas-controller.sh stop"
-        echo ""
+        log_info "Recommended: ./paas-controller.sh stop, then retry."
         if ! confirm "Proceed anyway (not recommended)?"; then
+            COMFY_PREPARE_RESULT="aborted"
             log_info "Aborted. Run './paas-controller.sh stop' first, then retry."
             return 1
         fi
     fi
 
-    # ── Step 2: Info + confirm ────────────────────────────────────────────────
+    # ── 4.2: Info + download confirmation ────────────────────────────────────
+    prepare_step "4.2" "Review the download plan and confirm"
+    echo "  Image tag : ${COMFYUI_IMAGE_TAG}"
+    echo "  Source SHA: ${COMFYUI_COMMIT:-6e8488ef986067631e9c86e2a14360644b105663} (build argument only)"
+    echo "  Script    : ${container_setup_sh}"
+    echo "  Models    : $(realpath "${MODELS_DIR}/comfyui" 2>/dev/null || echo "${MODELS_DIR}/comfyui")"
     echo ""
-    log_info "ComfyUI preset model download"
-    echo "  Script : ${container_setup_sh}"
-    echo "  Host models dir : $(realpath "${MODELS_DIR}/comfyui" 2>/dev/null || echo "${MODELS_DIR}/comfyui")"
+    echo "  Full setup groups:"
+    echo "    - Custom nodes and MuseTalk Python dependencies"
+    echo "    - CogVideoX-5B (~26 GB) and LivePortrait (~350 MB)"
+    echo "    - Stable Diffusion 1.5 (~4 GB) and SDXL Base 1.0 (~7 GB)"
+    echo "    - Workflow sync"
+    echo "    - MiniMax-H3 FL2VA + Image (~68 GB)"
+    echo "    - MuseTalk models (~4.2 GB)"
+    echo "    - comfyui-docker v0.4.1 assets (~29 GB): H3 text encoder, SAM3 and 6 canvas workflows"
     echo ""
-    echo "  Model groups to download:"
-    echo "    1. Custom nodes          — 5 ComfyUI extensions (incl. MuseTalk)"
-    echo "    2. CogVideoX-5B          — ~26 GB (transformer + VAE + T5-XXL)"
-    echo "    3. LivePortrait           — ~350 MB (digital human)"
-    echo "    4. Stable Diffusion 1.5   — ~4 GB"
-    echo "    5. SDXL Base 1.0          — ~7 GB"
-    echo "    6. Workflow sync          — copy to Browse UI"
-    echo "    7. MiniMax-H3 FL2VA + Image — ~68 GB (video 6 files + 4K image 3 files)"
-    echo "    8. MuseTalk               — ~4.2 GB (UNet + Whisper + SD-VAE + DWPose)"
-    echo "    9. comfyui-docker v0.4.1 — ~29 GB (H3 int8 text encoder + SAM3 mask model + 6 canvas workflows)"
-    echo ""
-    echo "  Total  : ~149 GB — existing files with valid checksums are skipped"
+    echo "  Total: ~149 GB. Existing files with valid checksums are skipped."
     echo ""
 
     if ! confirm "Proceed with download?"; then
-        log_info "Download cancelled."
+        COMFY_PREPARE_RESULT="skipped"
+        log_info "Download cancelled; no ComfyUI assets were changed."
         return 0
     fi
 
-    # ── Step 3: Ensure ComfyUI container is running (with correct mounts) ────
+    # ── 4.3: Ensure ComfyUI container is running (with correct mounts) ───────
+    prepare_step "4.3" "Verify image, container, bind mounts and HTTP readiness"
     local container_running
     container_running=$(docker inspect -f '{{.State.Running}}' ai_comfyui 2>/dev/null || echo "false")
 
@@ -355,7 +423,7 @@ prepare_comfyui() {
         fi
 
         echo ""
-        log_info "Starting ai_comfyui container (profile: comfyui)..."
+        log_info "Starting ai_comfyui with image ${COMFYUI_IMAGE_TAG}..."
 
         # Ensure the models bind-mount source exists before the container starts.
         # Docker would otherwise auto-create it root-owned; creating it here also
@@ -398,18 +466,18 @@ prepare_comfyui() {
         cd "${REPO_ROOT}"
         docker compose -f "${DOCKER_COMPOSE_FILE}" --profile comfyui up -d --build comfyui
         echo ""
-        log_info "Waiting for container to become ready..."
-        sleep 5
+        wait_for_comfyui_ready || return 1
+    else
+        wait_for_comfyui_ready || return 1
     fi
 
-    # ── Step 4: Resolve the actual path to run setup.sh from ─────────────────
+    # ── 4.4: Resolve the actual path to run setup.sh from ────────────────────
     # The bind-mount target path (/root/ComfyUI/setup.sh) may be read-only or
     # "device busy" if the mount point itself is occupied. Use a temp path as
     # fallback so chmod/exec never touch the mount point directly.
     local run_path="${container_setup_sh}"
 
-    echo ""
-    log_info "Verifying setup.sh and libs/ inside container..."
+    prepare_step "4.4" "Verify setup.sh and libs/ inside the container"
 
     # Either mount missing sends both through the fallback. setup.sh finds libs/
     # next to itself, so the two must always land in the same directory -- copying
@@ -449,27 +517,34 @@ prepare_comfyui() {
         log_info "setup.sh and libs/ found inside container. Proceeding."
     fi
 
-    # ── Step 5: Run setup.sh ─────────────────────────────────────────────────
-    echo ""
-    log_info "Running setup.sh inside ai_comfyui (path: ${run_path})..."
+    # ── 4.5: Run legacy setup.sh ─────────────────────────────────────────────
+    prepare_step "4.5" "Run custom-node and model groups 4.5.1–4.5.8"
+    echo "      Script: ${run_path}"
     echo "────────────────────────────────────────────────────────"
-    docker exec -it ai_comfyui bash "${run_path}"
+    docker exec -it \
+        -e SETUP_STEP_PREFIX=4.5 \
+        -e SETUP_QUIET_BANNER=1 \
+        ai_comfyui bash "${run_path}"
     local exit_code=$?
     echo "────────────────────────────────────────────────────────"
-    echo ""
 
     if [[ $exit_code -eq 0 ]]; then
-        log_info "All preset models downloaded successfully."
-        echo ""
-        log_info "Verifying comfyui-docker v0.4.1 manifest assets (models + AIGC workflows)..."
+        log_info "Legacy setup groups completed."
+        # ── 4.6: Manifest assets ─────────────────────────────────────────────
+        prepare_step "4.6" "Verify comfyui-docker v0.4.1 manifest assets and AIGC workflows"
         echo "────────────────────────────────────────────────────────"
         docker exec ai_comfyui /opt/prepare/scripts/prepare-runner.sh cached
         exit_code=$?
         echo "────────────────────────────────────────────────────────"
-        echo ""
+    else
+        prepare_step "4.6" "Skip manifest asset verification because 4.5 failed"
+        log_warn "The legacy setup exited with code ${exit_code}; manifest assets were not run."
     fi
 
+    # ── 4.7: Result and next actions ────────────────────────────────────────
+    prepare_step "4.7" "Report the ComfyUI preparation result"
     if [[ $exit_code -eq 0 ]]; then
+        COMFY_PREPARE_RESULT="ok"
         log_info "Manifest assets verified; ComfyUI is fully prepared."
         log_info "Next steps:"
         echo "  - ComfyUI UI        : http://localhost:8188"
@@ -505,18 +580,18 @@ IDPHOTO_REPO_URL="https://github.com/Zeyi-Lin/HivisionIDPhotos.git"
 
 prepare_idphoto() {
     check_dir
-    ensure_models_link || return 1
 
     local root="${MODELS_DIR}/idphoto"
     local src="${root}/src"
     local pip_cache="${root}/pip-cache"
     local weights_sh="${REPO_ROOT}/L2-workloads/idphoto/1-download-weights.sh"
+    IDPHOTO_PREPARE_RESULT="failed"
 
-    log_info "idphoto (HivisionIDPhotos) host-side setup"
+    # ── 3.1: Host directories and required helper ───────────────────────────
+    prepare_step "3.1" "Prepare idphoto host directories and verify the weight downloader"
     echo "  Clone     : ${src}"
     echo "  pip cache : ${pip_cache}"
     echo "  Weights   : ~320 MB (birefnet-v1-lite 214 MB + retinaface-resnet50 105 MB)"
-    echo ""
 
     # aria2c is only a fast path — 1-download-weights.sh falls back to curl or
     # wget on its own, so there is nothing to gate on here.
@@ -525,9 +600,14 @@ prepare_idphoto() {
         return 1
     fi
 
-    mkdir -p "$src" "$pip_cache"
+    if ! mkdir -p "$src" "$pip_cache"; then
+        log_error "Could not create ${src} or ${pip_cache}"
+        return 1
+    fi
+    log_info "Host directories are ready."
 
-    # ── Step 1: upstream clone ───────────────────────────────────────────────
+    # ── 3.2: upstream clone ──────────────────────────────────────────────────
+    prepare_step "3.2" "Verify or clone the upstream HivisionIDPhotos source"
     # deploy_api.py is the marker both 1-download-weights.sh and 2-install.sh
     # test for; use the same one here so all three agree on "this is the clone".
     if [[ -f "${src}/deploy_api.py" ]]; then
@@ -550,12 +630,10 @@ prepare_idphoto() {
         fi
     fi
 
-    # ── Step 2: pip cache ownership ──────────────────────────────────────────
+    # ── 3.3: pip cache ownership ─────────────────────────────────────────────
     # pip in the container runs as root and checks the cache directory's OWNER,
-    # not its permission bits. A cache owned by the host user is silently
-    # disabled — which costs a 300 MB+ re-download every time the container is
-    # recreated. Note `fix-permissions` / `clean` chown models/ back to the host
-    # user, so this has to be re-asserted here rather than done once.
+    # not its permission bits. Re-assert root ownership after host-side cleanup.
+    prepare_step "3.3" "Verify the container pip-cache ownership"
     local cache_owner
     cache_owner=$(stat -c '%u' "$pip_cache" 2>/dev/null || echo "")
     if [[ "$cache_owner" != "0" ]]; then
@@ -569,16 +647,15 @@ prepare_idphoto() {
         fi
     fi
 
-    # ── Step 3: weights ──────────────────────────────────────────────────────
-    echo ""
-    log_info "Downloading ONNX weights (idempotent — correct-size files are skipped)..."
+    # ── 3.4: weights ─────────────────────────────────────────────────────────
+    prepare_step "3.4" "Download and verify ONNX weights"
     bash "$weights_sh" "$src" || return 1
 
-    # ── Step 4: container + pip deps (one-time, lives in the container layer) ─
+    # ── 3.5: container + pip deps ────────────────────────────────────────────
     # Everything above survives anything. This step does not: pip installs into
     # the container's writable layer, so `docker rm` / `--build` / `down` means
     # doing it again. It is cheap to redo (warm pip cache) and idempotent.
-    echo ""
+    prepare_step "3.5" "Verify the container, bind mount and Python dependencies"
     local was_running="false" deps_ok="false" state
     state=$(docker inspect -f '{{.State.Status}}' ai_idphoto 2>/dev/null || echo absent)
     [[ "$state" == "running" ]] && was_running="true"
@@ -586,9 +663,8 @@ prepare_idphoto() {
     # idphoto's normal state is STOPPED (Router-scheduled, `restart: "no"`), so
     # "not running" says nothing about whether the deps are installed. Probing
     # only a running container therefore reported deps-missing every time and
-    # re-ran step 2 against a container that was already complete — and step 2
-    # on an already-complete container is the one case that breaks it (see the
-    # PID 1 guard at the top of 2-install.sh). Start it to ask, instead.
+    # re-ran the historical install script against an already-complete container.
+    # Its PID 1 guard makes that unsafe; start the stopped container to probe.
     #
     # Starting is safe: 0-entrypoint.sh either idles (deps missing) or execs
     # app.py, which allocates no VRAM until the first request. was_running is
@@ -628,6 +704,7 @@ prepare_idphoto() {
             docker stop ai_idphoto >/dev/null
             log_info "  Left STOPPED, as found. The Router starts it on a GPU-mode switch."
         fi
+        IDPHOTO_PREPARE_RESULT="ok"
         return 0
     fi
 
@@ -635,6 +712,7 @@ prepare_idphoto() {
     log_warn "It is left STOPPED afterwards — this GPU is exclusive and Router-scheduled."
     echo ""
     if ! confirm "Do that now (a few minutes, needs network)?"; then
+        IDPHOTO_PREPARE_RESULT="skipped"
         log_info "Skipped. To finish later:"
         echo "  docker compose --profile idphoto up -d --build idphoto"
         echo "  docker exec -it ai_idphoto bash /opt/idphoto/2-install.sh"
@@ -667,6 +745,7 @@ prepare_idphoto() {
     fi
 
     echo ""
+    IDPHOTO_PREPARE_RESULT="ok"
     log_info "idphoto ready. Hand it the GPU when you want it (this stops vLLM/ComfyUI):"
     echo "  - UI  : the /gpu panel in ai_webapp — switch mode to 'idphoto'"
     echo "  - API : POST /v1/gpu/mode  {\"mode\":\"idphoto\"}  on the router"
@@ -908,12 +987,7 @@ _download_vllm_model() {
 # Safe to re-run: each file is skipped when its sha256 already matches, so a
 # second run on a finished model transfers nothing and only pays the hash read.
 _download_all_vllm_models() {
-    # Checked here rather than at source time. This file is sourced by
-    # paas-controller.sh for every command, and aborting at source would take
-    # down `status` and `logs` too — but this is the only function that moves
-    # bytes, and it must not discover the missing binary 18 GiB in.
-    libfetch_require || return 1
-
+    local stage_prefix="${1:-2}"
     local total=${#VLLM_MODEL_ORDER[@]}
     local i=0
     local t0=$SECONDS
@@ -921,7 +995,14 @@ _download_all_vllm_models() {
     local start_done=${LIBFETCH_DOWNLOADED}
     local start_skipped=${LIBFETCH_SKIPPED}
 
-    log_info "Preparing all ${total} vLLM models into ${MODELS_DIR}"
+    # Checked here rather than at source time. This file is sourced by
+    # paas-controller.sh for every command, and aborting at source would take
+    # down `status` and `logs` too — but this is the only function that moves
+    # bytes, and it must not discover the missing binary 18 GiB in.
+    prepare_step "${stage_prefix}.2" "Verify the downloader, target capacity and transfer policy"
+    libfetch_require || return 1
+
+    log_info "Download root: ${MODELS_DIR}"
     local avail
     avail=$(df -h "${MODELS_DIR}" 2>/dev/null | awk 'NR==2{print $4}')
     [[ -n "$avail" ]] && log_info "Free space on target volume: ${avail} (need ~34GiB for all)"
@@ -935,12 +1016,9 @@ _download_all_vllm_models() {
 
     local name
     for name in "${VLLM_MODEL_ORDER[@]}"; do
-        ((i++))
-        echo "════════════════════════════════════════════════════════"
-        log_info "[${i}/${total}] ${name}"
-        echo "════════════════════════════════════════════════════════"
+        ((++i))
+        prepare_step "${stage_prefix}.$((i + 2))" "Model ${i}/${total}: ${name}"
         _download_vllm_model "$name" || true
-        echo ""
     done
 
     local elapsed=$((SECONDS - t0))
@@ -948,8 +1026,8 @@ _download_all_vllm_models() {
     local n_skip=$((LIBFETCH_SKIPPED - start_skipped))
     local n_fail=$((LIBFETCH_FAILED - start_failed))
 
-    log_info "vLLM stage took $((elapsed / 3600))h$(( (elapsed % 3600) / 60 ))m."
-    log_info "  downloaded ${n_done}   skipped ${n_skip}   failed ${n_fail}"
+    prepare_step "${stage_prefix}.$((total + 3))" "vLLM result and start commands"
+    log_info "vLLM result: $((elapsed / 3600))h$(( (elapsed % 3600) / 60 ))m, downloaded ${n_done}, skipped ${n_skip}, failed ${n_fail}"
 
     # The tally is the verdict, not a per-model exit status: every libfetch_model
     # call above ends in `|| true`, so nothing else here knows a shard was lost.
@@ -1100,11 +1178,14 @@ _vllm_present_shards() {
     echo "$n"
 }
 
-# prepare — no arguments. Prepares EVERYTHING:
-#   Stage 1: every vLLM model in VLLM_MODEL_ORDER (aria2c + sha256, resume-safe)
-#   Stage 2: idphoto host tree — clone + ONNX weights (small, so it runs before
-#            the multi-hour ComfyUI stage)
-#   Stage 3: ComfyUI preset models via the container's setup.sh
+# prepare — no arguments. Prepares EVERYTHING and prints a numbered hierarchy:
+#   1. preflight: compose layout + models symlink (1.1–1.2)
+#   2. every vLLM model in VLLM_MODEL_ORDER (2.1–2.5, aria2c + sha256)
+#   3. idphoto host tree — directories, clone, ONNX weights, container deps
+#      (3.1–3.5)
+#   4. ComfyUI — preflight/plan/container/setup files (4.1–4.4), legacy setup
+#      (4.5.1–4.5.8), comfyui-docker manifest assets (4.6), result (4.7)
+#   5. final preflight/vLLM/idphoto/ComfyUI OK/FAILED/SKIPPED summary
 # Adding a new vLLM model = a line in VLLM_MODEL_REGISTRY, a line in
 # VLLM_MODEL_ORDER, a _download_<name>() manifest, and its shard sizes in
 # _vllm_expected_shards / _vllm_present_shards; `prepare` picks it up from there.
@@ -1115,34 +1196,78 @@ prepare() {
         echo ""
     fi
 
-    # Expose MODELS_PATH inside the repo before anything reads/writes models.
-    ensure_models_link || return 1
-    check_dir
-
     local rc=0
+    local preflight_status="OK"
+    local vllm_status="SKIPPED (preflight failed)"
+    local idphoto_status="SKIPPED (preflight failed)"
+    local comfy_status="SKIPPED (preflight failed)"
+    PREPARE_MODELS_LINK_VERIFIED=0
 
-    prepare_vllm_info
+    # ── 1/5: preflight ──────────────────────────────────────────────────────
+    prepare_stage "1" "5" "Preflight"
+    prepare_step "1.1" "Validate the controller layout and compose file"
+    check_dir
+    log_info "Compose file: ${DOCKER_COMPOSE_FILE}"
+
+    prepare_step "1.2" "Create or verify the models symlink"
+    if ensure_models_link; then
+        PREPARE_MODELS_LINK_VERIFIED=1
+        if [[ -z "${MODELS_PATH:-}" ]]; then
+            log_info "MODELS_PATH is unset; using repo-local ${MODELS_DIR}; no symlink required."
+        fi
+    else
+        preflight_status="FAILED"
+        rc=1
+    fi
+
+    if [[ "${preflight_status}" == "OK" ]]; then
+        # ── 2/5: vLLM ───────────────────────────────────────────────────────
+        prepare_stage "2" "5" "vLLM models"
+        prepare_step "2.1" "Show the configured model, installed directories and registry"
+        prepare_vllm_info
+        _download_all_vllm_models "2" || { vllm_status="FAILED"; rc=1; }
+        if [[ "${vllm_status}" != "FAILED" ]]; then
+            vllm_status="OK"
+        fi
+
+        # ── 3/5: idphoto ────────────────────────────────────────────────────
+        prepare_stage "3" "5" "idphoto"
+        IDPHOTO_PREPARE_RESULT="FAILED"
+        prepare_idphoto || { idphoto_status="FAILED"; rc=1; }
+        case "${IDPHOTO_PREPARE_RESULT}" in
+            ok) idphoto_status="OK" ;;
+            skipped) idphoto_status="SKIPPED (dependency install declined)" ;;
+            *) idphoto_status="FAILED" ;;
+        esac
+
+        # ── 4/5: ComfyUI ─────────────────────────────────────────────────────
+        prepare_stage "4" "5" "ComfyUI"
+        COMFY_PREPARE_RESULT="FAILED"
+        prepare_comfyui || rc=1
+        case "${COMFY_PREPARE_RESULT}" in
+            ok) comfy_status="OK" ;;
+            skipped) comfy_status="SKIPPED (download declined)" ;;
+            aborted) comfy_status="ABORTED" ;;
+            *) comfy_status="FAILED" ;;
+        esac
+    fi
+
+    # ── 5/5: summary ────────────────────────────────────────────────────────
+    prepare_stage "5" "5" "Preparation summary"
+    printf '  1. Preflight      : %s\n' "${preflight_status}"
+    printf '  2. vLLM models    : %s\n' "${vllm_status}"
+    printf '  3. idphoto        : %s\n' "${idphoto_status}"
+    printf '  4. ComfyUI        : %s\n' "${comfy_status}"
     echo ""
 
-    log_info "══ Stage 1/3: vLLM models ══"
-    echo ""
-    _download_all_vllm_models || rc=1
-
-    echo ""
-    log_info "══ Stage 2/3: idphoto (clone + ONNX weights) ══"
-    echo ""
-    prepare_idphoto || rc=1
-
-    echo ""
-    log_info "══ Stage 3/3: ComfyUI preset models ══"
-    prepare_comfyui || rc=1
-
-    echo ""
     if [[ $rc -ne 0 ]]; then
         log_error "prepare finished with errors — re-run './paas-controller.sh prepare' to resume."
+    elif [[ "${COMFY_PREPARE_RESULT}" == "skipped" || "${IDPHOTO_PREPARE_RESULT}" == "skipped" ]]; then
+        log_warn "prepare finished, but one or more optional setup steps were skipped."
     else
         log_info "prepare complete."
     fi
+    AI_PAAS_LOG_STEP=""
     return $rc
 }
 

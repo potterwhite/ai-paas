@@ -6,7 +6,7 @@
 >
 > **维护规则：** 任何 AI Agent 修改了本文档中列出的文件，必须在同一个 commit/会话中更新本文档对应章节。
 >
-> 最后更新：2026-12-25（ComfyUI 模块并入 comfyui-docker v0.4.1：构建分层、资产清单、下载工具箱、同源 BFF `/client-api/v1/` 与 AIGC 客户端 `/client/` 原样搬入 `L2-workloads/comfyui/`；ai-paas 保留 root + `/root/ComfyUI` + pre-start + `CLI_ARGS` 契约；账本落 `L4-state/comfyui_tracking/`）
+> 最后更新：2026-12-25（ComfyUI 镜像版本与上游源码 SHA 分离：`COMFYUI_IMAGE_TAG` 默认按 ai-paas manifest + Git 状态生成 `-dirty.<sha>`；`prepare` 改为 1 预检、2 vLLM、3 idphoto、4 ComfyUI、5 汇总，所有子操作统一编号；`pre-start` 仅执行 `--deps-only`，完整模型安装由显式 prepare 负责）
 >
 > 上一次：2026-11-12（ComfyUI 核心 v0.42.1 → v0.45.2，新增 H3-Image 4K 生图支持：setup.sh Step 7 增补 3 文件（image DiT int8 19.5GiB + image VAE 1.1GiB + Qwen3.5 提示词增强 6.8GiB），清单 41 → 68 GiB；新增工作流 08（4-step）/09（8-step）/10（H3-Image t2i））
 >
@@ -159,7 +159,7 @@ YAML 配置使用 anchor `x-vllm-base: &vllm-base` 共享通用设置（image, v
 - 有 TTL 自动卸载（idle 5 min）
 
 **服务：`comfyui`（容器：`ai_comfyui`）**
-- 镜像：**本地自建** `comfyui-local:<COMFYUI_COMMIT 完整 SHA>`，构建上下文 `L2-workloads/comfyui/`；首次 `./paas-controller.sh prepare` 会自动 `up --build`，需要显式重建时用既有 `./paas-controller.sh rebuild-comfyui`（构建 + 重置 workdir）或 `docker compose build comfyui`；不再使用任何第三方应用镜像
+- 镜像：**本地自建** `comfyui-local:<COMFYUI_IMAGE_TAG>`，构建上下文 `L2-workloads/comfyui/`。标签由 `platform/scripts/image_version.sh` 从 ai-paas 的 `.release-please-manifest.json` 与 Git 状态解析：精确 release tag 为 `2.6.0`，普通开发提交为 `2.6.0-dirty.<10位 ai-paas SHA>`；`COMFYUI_COMMIT` 只表示镜像内的上游 ComfyUI 源码 SHA。`prepare` / `rebuild-comfyui` 自动导出该标签，直接 `docker compose build comfyui` 使用 `2.6.0-dirty.manual` 后备值；不再使用任何第三方应用镜像
 - 镜像结构：`ubuntu:24.04` 裸基 + Python 3.12 venv（`/opt/venv`）+ cu130 PyTorch wheel（CUDA runtime 随 wheel）+ SHA pin 的 ComfyUI 母本（`/opt/comfyui-bundle`）+ build-essential（Triton JIT）+ aria2/curl/wget
 - 来源融合：构建分层、资产清单（`manifests/`）、下载工具箱（`lib/`、`scripts/prepare-runner.sh`）、同源浏览器 BFF（`backend/`）与 AIGC 客户端（`client/`）均来自独立项目 **comfyui-docker v0.4.1**；ai-paas 保留自己的运行时契约（root、`/root/ComfyUI`、pre-start hook、`CLI_ARGS`、容器名与 Router 互斥）
 - 启动契约（`docker-entrypoint.sh`，五段式）：① workdir 为空时从母本 `cp --archive --update=none` 播种 → ② 把 BFF 同步进 `custom_nodes/comfyui_docker_bff` → ③ 按清单自愈 **workflow 资产**（`PREPARE_ONLY_TYPES=workflow`，不在启动时下载数十 GB 模型）→ ④ source `/root/user-scripts/pre-start.sh` → ⑤ `python3 main.py` 展开 `CLI_ARGS`
@@ -168,18 +168,16 @@ YAML 配置使用 anchor `x-vllm-base: &vllm-base` 共享通用设置（image, v
 - restart: `"no"` — 必须手动启动（Router/profile 调度）
 - ⚠️ 绝不能在任何 `ai_vllm_*` 运行时启动
 - 核心版本：workdir 是完整 git clone（`L4-state/comfyui_workdir`），当前 **v0.45.2**（v0.45.0 起内置 `MiniMaxH3ImageConditioning`，H3-Image 4K 生图的最低版本要求）；
-  镜像 pin 的 `COMFYUI_COMMIT` 默认 `6e8488e`（同一版本），升级 = 改 `.env` 的 `COMFYUI_COMMIT` 重新 build + workdir 内 `git fetch --tags && git checkout <tag>`，回滚 = 旧 tag / 旧镜像 tag
+  镜像构建参数 `COMFYUI_COMMIT` 默认 `6e8488e`（同一版本），它不是镜像 tag；升级 = 改 `.env` 的 `COMFYUI_COMMIT` 重新 build + workdir 内 `git fetch --tags && git checkout <tag>`，回滚 = 旧 workdir 版本 / 旧 `COMFYUI_IMAGE_TAG`
 - restart: `"no"` — 必须手动启动（Router/profile 调度）
 - ⚠️ 绝不能在任何 `ai_vllm_*` 运行时启动
 - 核心版本：workdir 是完整 git clone（`L4-state/comfyui_workdir`），当前 **v0.45.2**（v0.45.0 起内置 `MiniMaxH3ImageConditioning`，H3-Image 4K 生图的最低版本要求）；
-  镜像 pin 的 `COMFYUI_COMMIT` 默认 `6e8488e`（同一版本），升级 = 改 `.env` 的 `COMFYUI_COMMIT` 重新 build + workdir 内 `git fetch --tags && git checkout <tag>`，回滚 = 旧 tag / 旧镜像 tag
+  镜像构建参数 `COMFYUI_COMMIT` 默认 `6e8488e`（同一版本），它不是镜像 tag；升级 = 改 `.env` 的 `COMFYUI_COMMIT` 重新 build + workdir 内 `git fetch --tags && git checkout <tag>`，回滚 = 旧 workdir 版本 / 旧 `COMFYUI_IMAGE_TAG`
 - `CLI_ARGS` 含 `--enable-manager`：**v0.42 起 ComfyUI-Manager 是 pip 包**
   （workdir `manager_requirements.txt` → `comfyui_manager` 4.2.2），custom_nodes 里的
   旧目录版被核心策略禁用是设计行为，不是故障
-- `L2-workloads/comfyui/user-scripts/pre-start.sh` 在 setup.sh 之前先跑
-  `pip install -r requirements.txt`（+ `manager_requirements.txt`）：
-  pip 装进 venv 的容器层、recreate 即丢，启动时自愈。**recreate 因此是安全操作**；
-  没有这一步，核心升级后容器会因旧 pip 包启动即崩
+- `L2-workloads/comfyui/user-scripts/pre-start.sh` 先安装核心与 Manager pip 依赖，再执行 `setup.sh --deps-only`：
+  只修复 custom nodes / MuseTalk Python 依赖和兼容补丁，**不执行模型下载步骤**。pip 装进 venv 的容器层、recreate 即丢，因此启动自愈仍会重跑；完整模型安装只由显式 `prepare` 的 `3.4` 阶段执行，避免两个 `setup.sh` 并发
 - ⚠️ `setup.sh` 与 `pre-start.sh` 都是**单文件 bind mount**（绑 inode）：
   宿主机改完必须 `docker restart ai_comfyui` 容器才看到新内容
   （`platform/libs/` 是目录 mount，不受此限）
@@ -387,7 +385,7 @@ Model Name:    qwen
 | `ai_vllm_gemma` | `vllm/vllm-openai:latest` | ⏸ 待创建（AWQ 权重未就绪） | LLM 推理 — Gemma 4 26B A4B |
 | `ai_whisper` | `ghcr.io/speaches-ai/speaches:latest-cuda` | ✅ 运行中 | STT |
 | `ai_webapp` | 本地构建 | ✅ 运行中 | Web UI |
-| `ai_comfyui` | 自建 `comfyui-local:<SHA>`（L2-workloads/comfyui） | ⏸ 停止（仅手动） | 视频/图像生成 |
+| `ai_comfyui` | 自建 `comfyui-local:<COMFYUI_IMAGE_TAG>`（L2-workloads/comfyui） | ⏸ 停止（仅手动） | 视频/图像生成 |
 | `ai_router` | 本地构建 | ✅ 运行中 | GPU Router / 多模型编排 |
 | `ai_router_redis` | `redis:7-alpine` | ✅ 运行中 | Celery broker + cache |
 | `ai_router_worker` | 本地构建 | ✅ 运行中 | Celery 异步任务 |
@@ -428,10 +426,14 @@ Model Name:    qwen
 
 | 阶段 | 内容 | 大小 |
 |---|---|---|
-| Stage 1 | 全部 vLLM 模型（`VLLM_MODEL_REGISTRY` / `VLLM_MODEL_ORDER`，当前 qwen + gemma） | ~34 GiB |
-| Stage 2 | idphoto：建 `{src,pip-cache}` + clone 上游 + 下 ONNX 权重，并可顺带 build 容器跑 `2-install.sh`（`prepare_idphoto()`） | ~320 MB |
-| Stage 3 | ComfyUI 预置模型（容器内 `setup.sh`，含 Step 7 的 MiniMax-H3 视频+图像 68 GiB） | ~120 GB |
-| Stage 3b | comfyui-docker v0.4.1 清单资产（容器内 `scripts/prepare-runner.sh cached`：H3 int8 编码器 + SAM3.1 + 6 个画布工作流） | ~29 GB |
+| `1` / `1.1…1.2` | 预检：compose 布局、`models-link` 创建或校验 | — |
+| `2` / `2.1…2.5` | vLLM：注册表、下载器/容量检查、qwen、gemma、结果 | ~34 GiB |
+| `3` / `3.1…3.5` | idphoto：宿主目录、clone、pip-cache、ONNX 权重、容器依赖 | ~320 MB |
+| `4.1…4.4` | ComfyUI：模型链接/版本/GPU 预检、计划确认、镜像/容器/挂载、setup 文件 | — |
+| `4.5.1…4.5.8` | 容器内 legacy `setup.sh`：节点、CogVideoX、LivePortrait、SD/SDXL、workflow、H3、MuseTalk | ~120 GB |
+| `4.6` | comfyui-docker v0.4.1 清单资产（`prepare-runner.sh cached`：H3 int8 编码器 + SAM3.1 + 6 个画布工作流） | ~29 GB |
+| `4.7` | ComfyUI 结果与重试/入口提示 | — |
+| `5` | 汇总 preflight / vLLM / idphoto / ComfyUI 的 OK、FAILED、SKIPPED 状态 | — |
 
 注册表在 `platform/scripts/data_models.sh`，每个条目为 `name → HF repo_id｜本地目录名｜大小`。
 新增模型需要四处改动：`VLLM_MODEL_REGISTRY` 一行、`VLLM_MODEL_ORDER` 一行、一个

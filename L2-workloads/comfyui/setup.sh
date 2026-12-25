@@ -22,12 +22,14 @@
 ##
 
 # ==============================================================================
-# ComfyUI One-Shot Setup — nodes + all models
+# ComfyUI One-Shot Setup — nodes + all models, or dependencies only
 # Idempotent: safe to run multiple times, skips files that pass checksum.
 #
-# Called automatically by pre-start.sh on container startup.
-# Can also be run manually:
+# pre-start.sh calls this with --deps-only so container recreation repairs
+# Python dependencies without starting tens of GB of model downloads. The
+# explicit `prepare` command runs the full installation:
 #   docker exec ai_comfyui bash /root/ComfyUI/setup.sh
+#   docker exec ai_comfyui bash /root/ComfyUI/setup.sh --deps-only
 #
 # Model groups downloaded (total ~40 GiB on first run):
 #   1. Custom nodes     — 5 ComfyUI extensions (git clone)
@@ -52,6 +54,31 @@
 # ==============================================================================
 
 set -e
+set -o pipefail
+
+SETUP_MODE="all"
+case "${1:-}" in
+    ""|--all)
+        ;;
+    --deps-only)
+        SETUP_MODE="deps"
+        ;;
+    -h|--help)
+        echo "Usage: setup.sh [--all|--deps-only]"
+        exit 0
+        ;;
+    *)
+        echo "ERROR: unknown setup option: $1" >&2
+        echo "Usage: setup.sh [--all|--deps-only]" >&2
+        exit 2
+        ;;
+esac
+if [[ $# -gt 1 ]]; then
+    echo "ERROR: setup.sh accepts at most one option" >&2
+    exit 2
+fi
+DEPS_ONLY=0
+[[ "${SETUP_MODE}" == "deps" ]] && DEPS_ONLY=1
 
 MODELS_BASE="/root/ComfyUI/models"
 NODES_DIR="/root/ComfyUI/custom_nodes"
@@ -108,14 +135,31 @@ libfetch_require || exit 1
 export PIP_RETRIES=5
 export PIP_TIMEOUT=60
 
+# Serialize boot-time and explicit setup invocations. The normal prepare path
+# waits for ComfyUI readiness before starting the full run; this lock protects
+# manual docker exec invocations and any residual overlap.
+SETUP_LOCK_FILE="/tmp/comfyui-setup.lock"
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"${SETUP_LOCK_FILE}"
+    if ! flock -w 1800 9; then
+        echo "ERROR: another ComfyUI setup held ${SETUP_LOCK_FILE} for 30 minutes" >&2
+        exit 1
+    fi
+fi
+
 # ── helpers ──────────────────────────────────────────────────────────────────
 
 step_header() {
     local step="$1" total="$2" title="$3"
     echo ""
-    echo "════════════════════════════════════════"
-    echo " [${step}/${total}] ${title}"
-    echo "════════════════════════════════════════"
+    if [ -n "${SETUP_STEP_PREFIX:-}" ]; then
+        echo "  [${SETUP_STEP_PREFIX}.${step}] ${title}"
+        echo "  ────────────────────────────────────────"
+    else
+        echo "════════════════════════════════════════"
+        echo " [${step}/${total}] ${title}"
+        echo "════════════════════════════════════════"
+    fi
 }
 
 # ── custom nodes: two transports, git first ──────────────────────────────────
@@ -277,25 +321,32 @@ install_node() {
 # ── Pre-flight info ──────────────────────────────────────────────────────────
 
 echo ""
-echo "╔══════════════════════════════════════════════════════════╗"
-echo "║          ComfyUI Setup — Model Download & Config        ║"
-echo "╚══════════════════════════════════════════════════════════╝"
-echo ""
-echo "  Models directory : $(realpath "$MODELS_BASE" 2>/dev/null || echo "$MODELS_BASE")"
-echo "  Nodes directory  : $(realpath "$NODES_DIR" 2>/dev/null || echo "$NODES_DIR")"
-echo "  Total steps      : ${TOTAL_STEPS}"
-echo ""
-echo "  Step 1: Custom nodes          — install 5 ComfyUI extensions"
-echo "  Step 2: CogVideoX-5B           — ~24.6 GiB (transformer + VAE + T5-XXL)"
-echo "  Step 3: LivePortrait           — ~504 MiB (5 weights + face detector)"
-echo "  Step 4: Stable Diffusion 1.5   — ~4.0 GiB (image generation)"
-echo "  Step 5: SDXL Base 1.0          — ~6.8 GiB (high-quality image generation)"
-echo "  Step 6: Workflow sync          — copy built-in workflows to Browse UI"
-echo "  Step 7: MiniMax-H3 FL2VA + Image — ~68 GiB (video 6 files + H3-Image 4K text-to-image 3 files)"
-echo "  Step 8: MuseTalk               — ~4.0 GiB (audio lip sync: weights + whisper + vae + dwpose)"
-echo ""
-echo "  Existing files with valid checksums will be skipped (no re-download)."
-echo ""
+if [ "${DEPS_ONLY}" = "1" ]; then
+    echo "  ComfyUI dependency self-check (--deps-only)"
+    echo "  No model downloads; explicit prepare runs the full setup."
+    echo "  Nodes directory: $(realpath "$NODES_DIR" 2>/dev/null || echo "$NODES_DIR")"
+    echo ""
+elif [ "${SETUP_QUIET_BANNER:-0}" != "1" ]; then
+    echo "╔══════════════════════════════════════════════════════════╗"
+    echo "║          ComfyUI Setup — Model Download & Config        ║"
+    echo "╚══════════════════════════════════════════════════════════╝"
+    echo ""
+    echo "  Models directory : $(realpath "$MODELS_BASE" 2>/dev/null || echo "$MODELS_BASE")"
+    echo "  Nodes directory  : $(realpath "$NODES_DIR" 2>/dev/null || echo "$NODES_DIR")"
+    echo "  Total steps      : ${TOTAL_STEPS}"
+    echo ""
+    echo "  Step 1: Custom nodes          — install 5 ComfyUI extensions"
+    echo "  Step 2: CogVideoX-5B           — ~24.6 GiB (transformer + VAE + T5-XXL)"
+    echo "  Step 3: LivePortrait           — ~504 MiB (5 weights + face detector)"
+    echo "  Step 4: Stable Diffusion 1.5   — ~4.0 GiB (image generation)"
+    echo "  Step 5: SDXL Base 1.0          — ~6.8 GiB (high-quality image generation)"
+    echo "  Step 6: Workflow sync          — copy built-in workflows to Browse UI"
+    echo "  Step 7: MiniMax-H3 FL2VA + Image — ~68 GiB (video 6 files + H3-Image 4K text-to-image 3 files)"
+    echo "  Step 8: MuseTalk               — ~4.0 GiB (audio lip sync: weights + whisper + vae + dwpose)"
+    echo ""
+    echo "  Existing files with valid checksums will be skipped (no re-download)."
+    echo ""
+fi
 
 # ── 1. Custom nodes ──────────────────────────────────────────────────────────
 
@@ -368,12 +419,46 @@ with open(path, 'w') as f:
     echo "  [done] mmcv"
 fi
 
-# -- xtcocotools 1.14.3: same locals() bug in setup.py
+# -- xtcocotools 1.14.3: same locals() bug in setup.py. The sdist contains
+#    _mask.pyx but not generated _mask.c, so Cython must exist in the build
+#    environment because this uses --no-build-isolation. Download the sdist as
+#    a verified file instead of curl | tar: a truncated response otherwise
+#    surfaces as a confusing tar/gzip exit code.
 if ! python3 -c "import xtcocotools" 2>/dev/null; then
-    echo "  [install] xtcocotools 1.14.3 (patching setup.py locals() bug for Python 3.13)..."
+    echo "  [install] xtcocotools 1.14.3 (Cython + Python 3.12 compatibility patch)..."
+    if ! python3 -c "import Cython; raise SystemExit(0 if int(Cython.__version__.split('.')[0]) >= 3 else 1)" 2>/dev/null; then
+        echo "  [build] Installing Cython 3 for NumPy 2.x _mask.pyx headers..."
+        python3 -m pip install "Cython>=3.0,<4" --quiet
+    fi
+
     XTCOCO_TMP=$(mktemp -d)
-    curl -sL "https://files.pythonhosted.org/packages/6c/79/ff409182e7c6b49299cbd7ee9ac8a14bb7174827b8c0616248fd897cf5c0/xtcocotools-1.14.3.tar.gz" \
-        | tar -xz -C "$XTCOCO_TMP"
+    XTCOCO_ARCHIVE="${XTCOCO_TMP}/xtcocotools-1.14.3.tar.gz"
+    XTCOCO_SHA256="6434382784d206204d2a1b491dba359ff3464a2b9eb5890fbc0d868cad4e810f"
+    XTCOCO_URL_PATH="packages/6c/79/ff409182e7c6b49299cbd7ee9ac8a14bb7174827b8c0616248fd897cf5c0/xtcocotools-1.14.3.tar.gz"
+    XTCOCO_DOWNLOAD_OK=0
+    for XTCOCO_BASE in "https://mirrors.aliyun.com/pypi" "https://files.pythonhosted.org"; do
+        echo "  [download] ${XTCOCO_BASE}/${XTCOCO_URL_PATH}"
+        if curl -fLsS \
+            --retry 5 --retry-delay 2 --retry-all-errors \
+            --connect-timeout 20 --max-time 300 \
+            -o "${XTCOCO_ARCHIVE}" "${XTCOCO_BASE}/${XTCOCO_URL_PATH}" \
+           && printf '%s  %s\n' "${XTCOCO_SHA256}" "${XTCOCO_ARCHIVE}" \
+              | sha256sum -c --quiet -; then
+            XTCOCO_DOWNLOAD_OK=1
+            break
+        fi
+        echo "  [warn] Download/checksum failed; removing the archive and trying next source"
+        rm -f "${XTCOCO_ARCHIVE}"
+    done
+    if [ "${XTCOCO_DOWNLOAD_OK}" != "1" ]; then
+        echo "  [FAIL] xtcocotools source download failed from every configured source" >&2
+        exit 1
+    fi
+    if ! gzip -t "${XTCOCO_ARCHIVE}"; then
+        echo "  [FAIL] xtcocotools archive failed gzip integrity check" >&2
+        exit 1
+    fi
+    tar -xzf "${XTCOCO_ARCHIVE}" -C "$XTCOCO_TMP"
     python3 -c "
 path = '${XTCOCO_TMP}/xtcocotools-1.14.3/setup.py'
 old = '''def get_version():
@@ -454,6 +539,16 @@ if [ -f "$COGVIDEO_PIPELINE" ]; then
     else
         echo "  [skip] CogVideoXLatentFormat patch (already applied or upstream fixed)"
     fi
+fi
+
+if [ "${DEPS_ONLY}" = "1" ]; then
+    if [ "${NODE_FAIL_COUNT}" -gt 0 ]; then
+        echo "  [FAIL] ${NODE_FAIL_COUNT} custom node(s) could not be installed." >&2
+        exit 1
+    fi
+    echo ""
+    echo "  [done] Custom nodes and Python dependencies are ready; model steps skipped."
+    exit 0
 fi
 
 # ── 2. CogVideoX-5B (~24.6 GiB) ─────────────────────────────────────────────

@@ -28,8 +28,8 @@
 ##   2. install the bundled browser BFF into custom_nodes (the bind mount hides
 ##      the build-time copy)
 ##   3. self-heal bundled workflow assets from manifests/assets.tsv
-##   4. source /root/user-scripts/pre-start.sh when present (self-healing pip
-##      requirements, setup.sh node/model install, legacy workflow sync)
+##   4. source /root/user-scripts/pre-start.sh when present (core and custom
+##      node dependency self-heal; full model setup is explicit via prepare)
 ##   5. launch ComfyUI, appending CLI_ARGS from the compose environment
 ##
 ## Workflow assets only are self-healed here. The manifest also declares
