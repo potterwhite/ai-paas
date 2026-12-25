@@ -72,7 +72,7 @@ RUN set -e; \
 # drops a full clone mid-pack, so the fetch is retried and the shallow pack
 # keeps each attempt small. The full SHA is pinned for reproducible builds;
 # override via --build-arg when bumping versions.
-ARG COMFYUI_COMMIT=6e8488ef986067631e9c86e2a14360644b105663
+ARG COMFYUI_COMMIT
 RUN set -e; \
     git init /opt/comfyui-bundle && \
     git -C /opt/comfyui-bundle remote add origin https://github.com/Comfy-Org/ComfyUI.git && \

@@ -3765,19 +3765,18 @@ async def container_action(action: str, name: str):
         try:
             c = dc.containers.get(name)
         except docker.errors.NotFound:
-            # Container doesn't exist — create it via docker compose
-            # Use subprocess for compose to handle profiles correctly
-            import subprocess as _subp
-            _subp.run(["docker", "compose", "create", name], capture_output=True, timeout=60)
-            c = dc.containers.get(name)
+            # Container creation must go through paas-controller.sh so the
+            # version and registry values come from the root .env.
+            return JSONResponse(
+                {"error": f"容器 {name} 不存在，请在宿主机执行 ./paas-controller.sh start-all"},
+                status_code=503,
+            )
 
         if action == "start":
             c.start()
         else:
             c.stop(timeout=15)
         return JSONResponse({"ok": True})
-    except docker.errors.NotFound:
-        return JSONResponse({"error": f"容器 {name} 无法创建"})
     except Exception as e:
         return JSONResponse({"error": str(e)})
 

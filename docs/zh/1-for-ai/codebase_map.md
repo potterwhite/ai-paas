@@ -6,7 +6,7 @@
 >
 > **维护规则：** 任何 AI Agent 修改了本文档中列出的文件，必须在同一个 commit/会话中更新本文档对应章节。
 >
-> 最后更新：2026-12-25（ComfyUI 镜像版本与上游源码 SHA 分离：`COMFYUI_IMAGE_TAG` 默认按 ai-paas manifest + Git 状态生成 `-dirty.<sha>`；`prepare` 改为 1 预检、2 vLLM、3 idphoto、4 ComfyUI、5 汇总，所有子操作统一编号；`pre-start` 仅执行 `--deps-only`，完整模型安装由显式 prepare 负责）
+> 最后更新：2026-12-25（`.env` 成为 ComfyUI 版本唯一来源：`COMFYUI_COMMIT` 与 `COMFYUI_IMAGE_TAG` 均从根 `.env` 读取，Compose 不再提供版本后备值；新增 `./paas-controller.sh image build|pull|push comfyui` 统一维护本地构建与 Harbor 推送/拉取；`prepare` 使用 1 预检、2 vLLM、3 idphoto、4 ComfyUI、5 汇总的分级输出，`pre-start` 仅执行 `--deps-only`）
 >
 > 上一次：2026-11-12（ComfyUI 核心 v0.42.1 → v0.45.2，新增 H3-Image 4K 生图支持：setup.sh Step 7 增补 3 文件（image DiT int8 19.5GiB + image VAE 1.1GiB + Qwen3.5 提示词增强 6.8GiB），清单 41 → 68 GiB；新增工作流 08（4-step）/09（8-step）/10（H3-Image t2i））
 >
@@ -71,7 +71,7 @@
 ├── platform/                               ← 跨层平台设施
 │   ├── gpu-registry.json                   ←   GPU 容器唯一配置源
 │   ├── libs/                               ←   aria2c 下载封装（http/fileinfo/fetch）
-│   └── scripts/                            ←   管理脚本（core/data_models/service 等）
+│   └── scripts/                            ←   管理脚本（core/image_version/registry/data_models/service 等）
 ├── docs/zh/
 │   ├── 00_INDEX.md
 │   ├── 1-for-ai/guide.md                   ←   工作规则
@@ -159,7 +159,8 @@ YAML 配置使用 anchor `x-vllm-base: &vllm-base` 共享通用设置（image, v
 - 有 TTL 自动卸载（idle 5 min）
 
 **服务：`comfyui`（容器：`ai_comfyui`）**
-- 镜像：**本地自建** `comfyui-local:<COMFYUI_IMAGE_TAG>`，构建上下文 `L2-workloads/comfyui/`。标签由 `platform/scripts/image_version.sh` 从 ai-paas 的 `.release-please-manifest.json` 与 Git 状态解析：精确 release tag 为 `2.6.0`，普通开发提交为 `2.6.0-dirty.<10位 ai-paas SHA>`；`COMFYUI_COMMIT` 只表示镜像内的上游 ComfyUI 源码 SHA。`prepare` / `rebuild-comfyui` 自动导出该标签，直接 `docker compose build comfyui` 使用 `2.6.0-dirty.manual` 后备值；不再使用任何第三方应用镜像
+- 镜像：**本地自建** `comfyui-local:<COMFYUI_IMAGE_TAG>`，构建上下文 `L2-workloads/comfyui/`。**根 `.env` 是版本唯一来源**：`COMFYUI_COMMIT`（上游 ComfyUI 源码 SHA，40 位小写）和 `COMFYUI_IMAGE_TAG`（ai-paas 镜像/应用版本，例如 `2.6.0` 或 `2.6.0-dirty.<sha>`）都必须写入 `.env`；`platform/scripts/image_version.sh` 只读取 `.env`，不再从 release manifest / Git 推导，`docker-compose.yml` 也以 `${VAR:?}` 强制要求两项存在，不提供 `manual` 后备值。`prepare` / `rebuild-comfyui` / `image build|pull|push comfyui` 都通过 controller 导出同一组值；不再使用任何第三方应用镜像
+- 镜像操作统一入口：`./paas-controller.sh image build comfyui`、`./paas-controller.sh image push comfyui`、`./paas-controller.sh image pull comfyui`。Harbor 地址、项目、凭据和 ComfyUI repo 全部来自根 `.env` 的 `HARBOR_*`；`image push` 用临时 `DOCKER_CONFIG` + `docker login --password-stdin`，不把密码写入命令行或日志。`image pull` 拉取后重新打本地 `comfyui-local:<TAG>` 标签，并只刷新已停止的 `ai_comfyui` 容器记录；运行中的容器不会因 pull 被中途停止
 - 镜像结构：`ubuntu:24.04` 裸基 + Python 3.12 venv（`/opt/venv`）+ cu130 PyTorch wheel（CUDA runtime 随 wheel）+ SHA pin 的 ComfyUI 母本（`/opt/comfyui-bundle`）+ build-essential（Triton JIT）+ aria2/curl/wget
 - 来源融合：构建分层、资产清单（`manifests/`）、下载工具箱（`lib/`、`scripts/prepare-runner.sh`）、同源浏览器 BFF（`backend/`）与 AIGC 客户端（`client/`）均来自独立项目 **comfyui-docker v0.4.1**；ai-paas 保留自己的运行时契约（root、`/root/ComfyUI`、pre-start hook、`CLI_ARGS`、容器名与 Router 互斥）
 - 启动契约（`docker-entrypoint.sh`，五段式）：① workdir 为空时从母本 `cp --archive --update=none` 播种 → ② 把 BFF 同步进 `custom_nodes/comfyui_docker_bff` → ③ 按清单自愈 **workflow 资产**（`PREPARE_ONLY_TYPES=workflow`，不在启动时下载数十 GB 模型）→ ④ source `/root/user-scripts/pre-start.sh` → ⑤ `python3 main.py` 展开 `CLI_ARGS`
@@ -168,11 +169,7 @@ YAML 配置使用 anchor `x-vllm-base: &vllm-base` 共享通用设置（image, v
 - restart: `"no"` — 必须手动启动（Router/profile 调度）
 - ⚠️ 绝不能在任何 `ai_vllm_*` 运行时启动
 - 核心版本：workdir 是完整 git clone（`L4-state/comfyui_workdir`），当前 **v0.45.2**（v0.45.0 起内置 `MiniMaxH3ImageConditioning`，H3-Image 4K 生图的最低版本要求）；
-  镜像构建参数 `COMFYUI_COMMIT` 默认 `6e8488e`（同一版本），它不是镜像 tag；升级 = 改 `.env` 的 `COMFYUI_COMMIT` 重新 build + workdir 内 `git fetch --tags && git checkout <tag>`，回滚 = 旧 workdir 版本 / 旧 `COMFYUI_IMAGE_TAG`
-- restart: `"no"` — 必须手动启动（Router/profile 调度）
-- ⚠️ 绝不能在任何 `ai_vllm_*` 运行时启动
-- 核心版本：workdir 是完整 git clone（`L4-state/comfyui_workdir`），当前 **v0.45.2**（v0.45.0 起内置 `MiniMaxH3ImageConditioning`，H3-Image 4K 生图的最低版本要求）；
-  镜像构建参数 `COMFYUI_COMMIT` 默认 `6e8488e`（同一版本），它不是镜像 tag；升级 = 改 `.env` 的 `COMFYUI_COMMIT` 重新 build + workdir 内 `git fetch --tags && git checkout <tag>`，回滚 = 旧 workdir 版本 / 旧 `COMFYUI_IMAGE_TAG`
+  镜像构建参数 `COMFYUI_COMMIT` 由根 `.env` 提供（当前 `6e8488e`，对应 v0.45.2），它不是镜像 tag；升级 = 修改 `.env` 的 `COMFYUI_COMMIT` 和 `COMFYUI_IMAGE_TAG`，执行 `./paas-controller.sh image build comfyui`，并在 workdir 内 `git fetch --tags && git checkout <tag>`；回滚 = 修改 `.env` 的 `COMFYUI_IMAGE_TAG` 后重新 `image build` 或 `image pull comfyui`
 - `CLI_ARGS` 含 `--enable-manager`：**v0.42 起 ComfyUI-Manager 是 pip 包**
   （workdir `manager_requirements.txt` → `comfyui_manager` 4.2.2），custom_nodes 里的
   旧目录版被核心策略禁用是设计行为，不是故障

@@ -27,23 +27,8 @@
 PLATFORM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "${PLATFORM_DIR}/.." && pwd)"
 source "${PLATFORM_DIR}/scripts/core.sh"
-# shellcheck source=image_version.sh
-source "${PLATFORM_DIR}/scripts/image_version.sh"
-
-# Resolve the ai-paas image/application version without conflating it with the
-# upstream ComfyUI source SHA. An explicit COMFYUI_IMAGE_TAG from .env or the
-# caller's environment always wins.
-configure_comfyui_image_tag() {
-    if [[ -z "${COMFYUI_IMAGE_TAG:-}" ]]; then
-        COMFYUI_IMAGE_TAG="$(resolve_comfyui_image_tag "${REPO_ROOT}")" || return 1
-    fi
-    if [[ ! "${COMFYUI_IMAGE_TAG}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
-        log_error "Invalid COMFYUI_IMAGE_TAG: ${COMFYUI_IMAGE_TAG}"
-        return 1
-    fi
-    export COMFYUI_IMAGE_TAG
-    log_info "ComfyUI image version: ${COMFYUI_IMAGE_TAG}"
-}
+# configure_comfyui_image_tag() and the Harbor config helpers come from
+# image_version.sh, sourced by core.sh.
 
 # Print the parent stage and set the prefix used by every subsequent log_*
 # call until another step is selected. Raw command output remains indented by
@@ -319,7 +304,7 @@ prepare_comfyui() {
     # ── 4.2: Info + download confirmation ────────────────────────────────────
     prepare_step "4.2" "Review the download plan and confirm"
     echo "  Image tag : ${COMFYUI_IMAGE_TAG}"
-    echo "  Source SHA: ${COMFYUI_COMMIT:-6e8488ef986067631e9c86e2a14360644b105663} (build argument only)"
+    echo "  Source SHA: ${COMFYUI_COMMIT} (from .env, upstream build argument only)"
     echo "  Script    : ${container_setup_sh}"
     echo "  Models    : $(realpath "${MODELS_DIR}/comfyui" 2>/dev/null || echo "${MODELS_DIR}/comfyui")"
     echo ""
@@ -1351,9 +1336,10 @@ rebuild_comfyui() {
         return 0
     fi
 
-    # Step 1: Build the current image. Compose reads the same root .env as the
-    # rest of ai-paas, so mirrors/proxies need no separate comfyui command.
-    log_info "Building current ComfyUI image..."
+    # Step 1: Build the current image. Resolve the tag from root .env first so
+    # Compose never falls back to a separate manual value.
+    configure_comfyui_image_tag || return 1
+    log_info "Building current ComfyUI image: ${COMFYUI_LOCAL_IMAGE}"
     cd "${REPO_ROOT}"
     if ! docker compose -f "${DOCKER_COMPOSE_FILE}" build comfyui; then
         log_error "ComfyUI image build failed; nothing was wiped."

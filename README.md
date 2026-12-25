@@ -53,6 +53,9 @@
 ./paas-controller.sh status          # 容器与依赖状态
 ./paas-controller.sh start-all|stop-all|restart-all
 ./paas-controller.sh prepare         # 下载/校验全部模型权重（aria2c + sha256）
+./paas-controller.sh image build comfyui  # 按 .env 构建 ComfyUI 镜像
+./paas-controller.sh image push comfyui   # 推送 ComfyUI 镜像到 Harbor
+./paas-controller.sh image pull comfyui   # 从 Harbor 拉取 ComfyUI 镜像
 ./paas-controller.sh clean help      # 清理操作（L4-state / 模型）
 docker compose --profile idphoto up -d --no-start idphoto   # 只创建不启动，调度权交给 Router
 curl http://192.168.0.19:4000/v1/health

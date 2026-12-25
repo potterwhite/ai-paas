@@ -170,20 +170,23 @@ services:
     # Self-built image: plain ubuntu base, SHA-pinned ComfyUI baked in as a
     # seeding bundle. Build layers, the prepare toolkit and the browser client
     # follow the standalone comfyui-docker v0.4.1 project; the runtime contract
-    # (root, /root/ComfyUI, pre-start hook, CLI_ARGS) is ai-paas-owned. The
-    # same full SHA is the image tag, so a version bump is a single .env change.
+    # (root, /root/ComfyUI, pre-start hook, CLI_ARGS) is ai-paas-owned.
+    # Version inputs are required from root .env: COMFYUI_COMMIT is the upstream
+    # source SHA and COMFYUI_IMAGE_TAG is the ai-paas image/application version.
+    # No manifest/Git/direct-compose fallback is used.
     # Optional build args: APT_MIRROR, PIP_INDEX_URL, PIP_EXTRA_INDEX_URL,
     # PIP_FIND_LINKS, HTTP(S)_PROXY, all read from the root ai-paas .env.
-    # `prepare` builds it on first start; `rebuild-comfyui` rebuilds explicitly.
+    # Build/push/pull through ./paas-controller.sh (prepare, rebuild-comfyui,
+    # or image build|pull|push comfyui).
     build:
       context: ./L2-workloads/comfyui
       args:
-        COMFYUI_COMMIT: ${COMFYUI_COMMIT:-6e8488ef986067631e9c86e2a14360644b105663}
+        COMFYUI_COMMIT: ${COMFYUI_COMMIT:?set COMFYUI_COMMIT in .env}
         APT_MIRROR: ${APT_MIRROR:-}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
         PIP_EXTRA_INDEX_URL: ${PIP_EXTRA_INDEX_URL:-}
         PIP_FIND_LINKS: ${PIP_FIND_LINKS:-}
-    image: comfyui-local:${COMFYUI_IMAGE_TAG:-2.6.0-dirty.manual}
+    image: comfyui-local:${COMFYUI_IMAGE_TAG:?set COMFYUI_IMAGE_TAG in .env}
     container_name: ai_comfyui
     profiles: ["comfyui"]   # Keep out of COMPOSE_PROFILES — Router schedules this
     restart: "no"
@@ -208,7 +211,7 @@ services:
       - HF_TOKEN=${HF_TOKEN:-}                                                 # Optional: HuggingFace token for gated models
       - TZ=Asia/Hong_Kong                                                      # Container timezone (Hong Kong)
       # Browser BFF (same-origin /client-api/v1) and its durable ledger.
-      - COMFY_APP_VERSION=${COMFYUI_IMAGE_TAG:-2.6.0-dirty.manual}
+      - COMFY_APP_VERSION=${COMFYUI_IMAGE_TAG:?set COMFYUI_IMAGE_TAG in .env}
       - COMFY_LEDGER_DB=/data/tracking/ledger.sqlite3
       - COMFY_PREPARE_HOME=/opt/prepare
       - HF_ENDPOINT=${HF_ENDPOINT:-}

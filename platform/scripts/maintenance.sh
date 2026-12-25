@@ -160,6 +160,7 @@ _mirror_probe_speed() {
 # rewritten.
 build_comfyui_image() {
     check_dir
+    configure_comfyui_image_tag || return 1
 
     local apt_mirror="${APT_MIRROR:-}"
     local pip_index="${PIP_INDEX_URL:-}"
@@ -248,6 +249,7 @@ EOF
         export PIP_FIND_LINKS="$pip_find_links"
     fi
 
+    log_info "Building ComfyUI image ${COMFYUI_LOCAL_IMAGE} ..."
     docker compose -f "${DOCKER_COMPOSE_FILE}" build comfyui
 }
 
@@ -298,12 +300,14 @@ Commands:
     fix-permissions  Fix ownership/permissions on directories (default: L4-state/)
     reset-router     Reset router database and Redis only
     prepare          Prepare ALL models (no arguments)
-                       Stage 1: all vLLM models — qwen + gemma (~40 GB), resume-safe
-                       Stage 2: idphoto — upstream clone + ONNX weights (~320 MB),
+                       Stage 1/5: preflight — compose layout + models symlink
+                       Stage 2/5: all vLLM models — qwen + gemma (~40 GB), resume-safe
+                       Stage 3/5: idphoto — upstream clone + ONNX weights (~320 MB),
                                 then optionally builds the container and installs its deps
-                       Stage 3: ComfyUI preset models (~120 GB) via container setup.sh,
+                       Stage 4/5: ComfyUI preset models (~120 GB) via container setup.sh,
                                 then verifies the comfyui-docker v0.4.1 manifest
                                 assets (~29 GB: H3 int8 encoder + SAM3 + workflows)
+                       Stage 5/5: final status summary
                      New vLLM models are added to the registry in platform/scripts/data_models.sh
                      and picked up here automatically.
     rebuild-comfyui  Full ComfyUI rebuild from scratch:
@@ -311,6 +315,11 @@ Commands:
                      all custom nodes (incl. MuseTalk), re-runs setup.sh.
                      Preserves model weights and git-tracked workflows.
                      Use this after updating the image, setup.sh or when nodes break.
+    image <action> comfyui
+                     Unified self-build image operations using root .env:
+                       image build comfyui   Build comfyui-local:<COMFYUI_IMAGE_TAG>
+                       image pull comfyui    Pull from Harbor and tag locally
+                       image push comfyui    Push the local image to Harbor
     help             Show this help message
 
 Examples:
@@ -322,6 +331,9 @@ Examples:
     $0 prepare                 # Prepare everything: all vLLM models + ComfyUI presets
     $0 clean data              # Clean runtime data only
     $0 rebuild-comfyui         # Build image + wipe workdir + re-run setup.sh
+    $0 image build comfyui     # Build ComfyUI using versions from .env
+    $0 image push comfyui      # Push ComfyUI image to Harbor
+    $0 image pull comfyui      # Pull ComfyUI image from Harbor
     $0 wiki-vault status                          # Show all vaults and progress
     $0 wiki-vault run                             # Interactive: select vault, window, bg mode
     $0 wiki-vault run --vault-path /path/to/vault # Direct: init + ingest (foreground)

@@ -40,6 +40,10 @@ if [[ -f "${REPO_ROOT}/.env" ]]; then
 fi
 MODELS_DIR="${MODELS_PATH:-${REPO_ROOT}/models}"
 
+# Version and Harbor helpers read the root .env as the single source of truth.
+# shellcheck source=image_version.sh
+source "${PLATFORM_DIR}/scripts/image_version.sh"
+
 # ── Models symlink ───────────────────────────────────────────────────────────
 # When MODELS_PATH points outside the repo, `prepare` drops a fixed-name symlink
 # at the repo root so models can be browsed without recalling the .env value.

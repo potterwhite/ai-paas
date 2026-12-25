@@ -17,7 +17,7 @@
 
 ### 进行中工作
 
-- [ ] **ComfyUI 自建镜像替换 yanwk**（分支 `feat/comfyui-self-built-image`）：已并入 comfyui-docker v0.4.1 的资产清单/下载工具链/同源 BFF/客户端；backend 34 项、client 36 项测试通过。镜像已成功构建（`8a56b3fb4661`）并改用 `COMFYUI_IMAGE_TAG=2.6.0-dirty.<ai-paas-sha>`，`COMFYUI_COMMIT` 仅作源码 SHA。容器已通过 8188、`/client/`、BFF health、GPU 可见性和 webapp 按钮 smoke；`prepare` 已改为分级输出，pre-start 仅跑 `--deps-only`。**仍待完整 prepare 模型阶段、浏览器操作、持久化、Router 互斥和工作流回归**。构建入口复用既有 `prepare` 与 `rebuild-comfyui`，没有新增 paas 命令。完整计划见 PKB `progress-DEPLOY-comfyui自建镜像替换yanwk.md`
+- [ ] **ComfyUI 自建镜像替换 yanwk**（分支 `feat/comfyui-self-built-image`）：已并入 comfyui-docker v0.4.1 的资产清单/下载工具链/同源 BFF/客户端；backend 34 项、client 36 项测试通过。镜像已成功构建并改用 .env 唯一版本源（`COMFYUI_COMMIT` + `COMFYUI_IMAGE_TAG`），Compose 不再有 `manual` 后备值；统一入口为 `./paas-controller.sh image build|pull|push comfyui`，Harbor 地址/项目/凭据/repo 全部来自 `.env` 的 `HARBOR_*`。用户侧完整 `prepare` 已报告 vLLM/idphoto/ComfyUI 全部 OK（legacy setup + manifest 资产完成）。`prepare` 分级输出、pre-start `--deps-only` 已验证。**仍待镜像拉取/推送实测、浏览器操作、持久化、Router 互斥和工作流回归**。完整计划见 PKB `progress-DEPLOY-comfyui自建镜像替换yanwk.md`
 
 ---
 

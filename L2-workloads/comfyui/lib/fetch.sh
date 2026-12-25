@@ -315,7 +315,7 @@ download_model_with_retries() {
 # Dockerfiles only; installing aria2c on the host does not affect the container.
 aria2c_image_hint() {
     printf '\nThe image normally installs aria2 in its Dockerfile. Rebuild an older image with:\n'
-    printf '  docker compose build comfyui\n'
+    printf '  ./paas-controller.sh image build comfyui\n'
     printf 'Then rerun:\n'
     printf '  ./paas-controller.sh prepare\n'
     printf '\nInstalling aria2c on the host does not affect ./paas-controller.sh prepare, which runs\n'
@@ -364,13 +364,13 @@ select_model_downloader() {
     log "WARN" "aria2c is missing from this container image; multi-connection downloads are unavailable"
     aria2c_image_hint
     if ! command -v wget >/dev/null 2>&1; then
-        fail "neither aria2c nor wget is present in this container image; rebuild it with 'docker compose build comfyui'"
+        fail "neither aria2c nor wget is present in this container image; rebuild it with './paas-controller.sh image build comfyui'"
     fi
 
     if [ -t 0 ]; then
         while true; do
             printf 'Choose how to download model files:\n'
-            printf "  1) stop now and rebuild the image with aria2c ('docker compose build comfyui')\n"
+            printf "  1) stop now and rebuild the image with aria2c ('./paas-controller.sh image build comfyui')\n"
             printf '  2) fall back to single-stream wget (much slower)\n'
             printf 'Enter 1 or 2: '
             if ! read -r reply; then
@@ -383,7 +383,7 @@ select_model_downloader() {
                     # the preparation did not finish.
                     printf '\n'
                     log "INFO" "stopped at your request; nothing was downloaded"
-                    printf "  Rebuild the image with 'docker compose build comfyui' so the container includes aria2c,\n"
+                    printf "  Rebuild the image with './paas-controller.sh image build comfyui' so the container includes aria2c,\n"
                     printf "  then rerun './paas-controller.sh prepare'.\n"
                     exit 1
                     ;;

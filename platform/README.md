@@ -24,10 +24,12 @@
 ### `scripts/` — 控制脚本（被根目录 `paas-controller.sh` source）
 | 文件 | 职责 |
 |---|---|
-| `core.sh` | 公共变量（`PLATFORM_DIR` / `REPO_ROOT` / `DATA_DIR`）、日志函数、registry jq 封装 |
-| `service.sh` | start/stop/status/logs，compose profile 拼装 |
+| `core.sh` | 公共变量（`PLATFORM_DIR` / `REPO_ROOT` / `DATA_DIR`）、日志函数、registry jq 封装、加载 `.env` 版本辅助 |
+| `image_version.sh` | 从根 `.env` 解析 `COMFYUI_COMMIT` / `COMFYUI_IMAGE_TAG` 与 Harbor image ref |
+| `registry.sh` | `image build\|pull\|push comfyui` 统一入口与 Harbor 登录/推送/拉取 |
+| `service.sh` | start/stop/status/logs，compose profile 拼装，导出 `.env` 版本后创建容器 |
 | `data_models.sh` | `prepare` 模型下载注册表、aria2c 校验、idphoto 安装、comfyui 重建 |
-| `maintenance.sh` | `clean`、`fix-permissions`、`reset-router` |
+| `maintenance.sh` | `clean`、`fix-permissions`、`reset-router`、ComfyUI 镜像构建 |
 | `monitoring.sh` | 磁盘用量、依赖检查、日志跟随 |
 | `wiki.sh` / `wiki_vault.sh` / `wiki_batch.py` | Vault Wiki 批处理 |
 | `pull_image_fast.sh` | 镜像加速拉取（产物 oci-* 已 gitignore） |
